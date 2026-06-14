@@ -1,0 +1,6 @@
+{
+  "name": "Private Group Chat & Calling",
+  "description": "A secure, private group chat and calling application styled for mobile and desktop, featuring group locking, shared Wi-Fi simulation, real-time group calls, custom member naming, and an advanced emoji blender.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

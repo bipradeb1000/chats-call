@@ -1,0 +1,67 @@
+export interface Member {
+  id: string;
+  name: string;
+  isAdmin: boolean;
+  isCreator: boolean;
+  lastActive: number;
+  deviceName?: string;
+  deviceModel?: string;
+  ipAddress?: string;
+  deviceType?: string; // 'laptop' | 'computer' | 'mobile' | 'tab'
+}
+
+export interface Message {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  timestamp: number;
+  isEmojiSticker?: boolean; // If true, rendering a blended emoji composite
+}
+
+export interface CallParticipantState {
+  status: 'pending' | 'answered' | 'rejected' | 'auto-rejected';
+  answeredAt?: number;
+}
+
+export interface CallState {
+  callerId: string;
+  callerName: string;
+  createdAt: number;
+  durationLimitMs: number; // 62000 ms (1 minute 2 seconds)
+  answers: { [memberId: string]: CallParticipantState };
+  isGroupCall: boolean; // Shifted automatically if contributors > 2
+  ended: boolean;
+}
+
+export interface WifiInfo {
+  ssid: string;
+  password?: string;
+  addedBy: string;
+  addedByName: string;
+}
+
+export interface Group {
+  id: string;
+  password?: string; // Hashed or plain for simple compares
+  creatorId: string;
+  isLocked: boolean;
+  members: { [id: string]: Member };
+  messages: Message[];
+  call: CallState | null;
+  wifis: WifiInfo[];
+  createdAt: number;
+}
+
+export interface GroupStateResponse {
+  group: {
+    id: string;
+    creatorId: string;
+    isLocked: boolean;
+    members: { [id: string]: Member };
+    messages: Message[];
+    call: CallState | null;
+    wifis: WifiInfo[];
+  } | null;
+  notCreated?: boolean;
+}
