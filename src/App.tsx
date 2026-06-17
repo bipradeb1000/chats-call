@@ -3,10 +3,13 @@ import {
   Lock, Unlock, ShieldAlert, Cpu, Users, Phone, Wifi, MoreVertical, 
   Send, Smile, Settings, LogOut, Trash2, ShieldCheck, UserPlus, 
   Sparkles, CheckCircle, XCircle, Info, Radio, UserCheck, X, WifiOff, Edit3,
-  Laptop, Monitor, Smartphone, Tablet
+  Laptop, Monitor, Smartphone, Tablet, CornerUpLeft, Maximize, Minimize, Search,
+  MapPin
 } from "lucide-react";
-import EmojiSelector from "./components/EmojiSelector.jsx";
+import { motion, AnimatePresence } from "motion/react";
+import EmojiSelector, { EMOJI_CATEGORIES } from "./components/EmojiSelector.jsx";
 import CallScreen from "./components/CallScreen.jsx";
+import TelegramAnimatedEmoji, { isSingleEmoji } from "./components/TelegramAnimatedEmoji.tsx";
 import { Group, Member, Message, CallState, WifiInfo } from "./types.js";
 
 interface DeviceProfile {
@@ -50,6 +53,33 @@ function getOrCreateUserId() {
   return uId;
 }
 
+function playIncomingSmsSound() {
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    
+    const osc1 = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+    
+    osc1.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    
+    osc1.type = "sine";
+    osc1.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+    osc1.frequency.setValueAtTime(880, ctx.currentTime + 0.08); // A5 (two-tone beep)
+    
+    gainNode.gain.setValueAtTime(0.0, ctx.currentTime);
+    gainNode.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.03); // Low gain 12%
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35); // Quickly decay
+    
+    osc1.start(ctx.currentTime);
+    osc1.stop(ctx.currentTime + 0.35);
+  } catch (err) {
+    console.warn("Audio Context sound failed:", err);
+  }
+}
+
 export default function App() {
   const userId = getOrCreateUserId();
   
@@ -67,6 +97,24 @@ export default function App() {
   // Member & Group synchronization States
   const [myMember, setMyMember] = useState<Member | null>(null);
   const [groupState, setGroupState] = useState<Group | null>(null);
+
+  // Call SMS Overlay intensity settings (Max 75%, Default 40%)
+  const [callNotificationIntensity, setCallNotificationIntensity] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem("call_notification_intensity");
+      if (saved) {
+        const val = parseInt(saved, 10);
+        if (!isNaN(val) && val >= 0 && val <= 75) return val;
+      }
+    } catch (e) {}
+    return 40;
+  });
+
+  const processedMessageIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    processedMessageIdsRef.current.clear();
+  }, [groupSessionId]);
   
   // Nicknames only visible "for me"
   const [customNames, setCustomNames] = useState<{ [id: string]: string }>(() => {
@@ -76,10 +124,12 @@ export default function App() {
 
   // UI state controllers
   const [inputText, setInputText] = useState("");
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [showSearchBar, setShowSearchBar] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showThreeDots, setShowThreeDots] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"wifi" | "lock">("wifi");
+  const [settingsTab, setSettingsTab] = useState<"wifi" | "lock" | "overlay">("wifi");
   const [showWhoModal, setShowWhoModal] = useState(false);
   const [tempNickname, setTempNickname] = useState("");
   const [renamingMemberId, setRenamingMemberId] = useState<string | null>(null);
@@ -107,16 +157,315 @@ export default function App() {
   const [lockNotification, setLockNotification] = useState<string | null>(null);
   const lockAlertLogged = useRef<boolean>(false);
 
+  // Advanced Chat Feature States (typing, reply, editing, and reaction overlays)
+  const [activeTypingUsers, setActiveTypingUsers] = useState<{ id: string; name: string }[]>([]);
+  const [replyingMessage, setReplyingMessage] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
+  const [contextMessage, setContextMessage] = useState<Message | null>(null);
+  const [showQuickReactMsgId, setShowQuickReactMsgId] = useState<string | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+
+  // Swipe reply & Long press gesture tracks
+  const touchStartX = useRef<number>(0);
+  const [draggedMsgId, setDraggedMsgId] = useState<string | null>(null);
+  const [dragOffset, setDragOffset] = useState<number>(0);
+  const longPressTimer = useRef<any | null>(null);
+  const [reactCategory, setReactCategory] = useState<string>("smileys");
+
   // Fetch status message (join group / error feedback)
   const [entranceError, setEntranceError] = useState<string | null>(null);
   const [entranceSuccess, setEntranceSuccess] = useState<string | null>(null);
 
+  // Fullscreen toggle state & listener
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showRestoreOverlay, setShowRestoreOverlay] = useState(false);
+  const explicitExitRef = useRef<boolean>(false);
+  const restoreTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const active = !!document.fullscreenElement;
+      setIsFullscreen(active);
+      if (!active) {
+        // Unlock keyboard
+        const nav = navigator as any;
+        if (nav.keyboard && typeof nav.keyboard.unlock === "function") {
+          try {
+            nav.keyboard.unlock();
+          } catch (err) {
+            console.warn(err);
+          }
+        }
+        if (!explicitExitRef.current) {
+          if (restoreTimeoutRef.current !== null) {
+            clearTimeout(restoreTimeoutRef.current);
+          }
+          // Attempt directory restore instantly without showing warning slide first
+          document.documentElement.requestFullscreen()
+            .then(() => {
+              setShowRestoreOverlay(false);
+            })
+            .catch(() => {
+              // Wait a buffer period to see if a popstate or gesture can restore it before showing slide
+              restoreTimeoutRef.current = setTimeout(() => {
+                if (!document.fullscreenElement) {
+                  setShowRestoreOverlay(true);
+                }
+              }, 450) as any;
+            });
+        }
+      } else {
+        if (restoreTimeoutRef.current !== null) {
+          clearTimeout(restoreTimeoutRef.current);
+          restoreTimeoutRef.current = null;
+        }
+        setShowRestoreOverlay(false);
+        explicitExitRef.current = false;
+        // Lock the Escape key so that it doesn't trigger exit fullscreen
+        const nav = navigator as any;
+        if (nav.keyboard && typeof nav.keyboard.lock === "function") {
+          nav.keyboard.lock(["Escape"]).catch((err: any) => {
+            console.warn("Keyboard lock failed:", err);
+          });
+        }
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      if (restoreTimeoutRef.current !== null) {
+        clearTimeout(restoreTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Active pages / slides reference list for back-gesture context mapping
+  const activeViewsRef = useRef<any>({});
+  activeViewsRef.current = {
+    showSettingsModal,
+    showWhoModal,
+    showCallSummaryModal,
+    inspectMemberId,
+    renamingMemberId,
+    showEntranceModal,
+    contextMessage,
+    editingMessage,
+    replyingMessage,
+    showEmojiPicker,
+    activeCallLocal,
+  };
+
+  // Intercept keydown to inhibit spontaneous escape keys and back navigation
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (document.fullscreenElement || showRestoreOverlay)) {
+        e.preventDefault();
+        e.stopPropagation();
+        
+        if (!document.fullscreenElement) {
+          explicitExitRef.current = false;
+          document.documentElement.requestFullscreen()
+            .then(() => {
+              setShowRestoreOverlay(false);
+            })
+            .catch(() => {});
+        }
+      }
+    };
+
+    const handlePopState = (e: PopStateEvent) => {
+      const views = activeViewsRef.current;
+      
+      if (views.activeCallLocal && !(window as any).__isCallScreenMinimized) {
+        window.history.pushState({ isFs: true }, "", window.location.href);
+        e.preventDefault();
+        e.stopPropagation();
+
+        // Dispatch minimize event to active call screen
+        window.dispatchEvent(new CustomEvent("minimize-active-call"));
+        return;
+      }
+
+      const isAnyModalOpen = 
+        views.showSettingsModal ||
+        views.showWhoModal ||
+        views.showCallSummaryModal ||
+        views.inspectMemberId !== null ||
+        views.renamingMemberId !== null ||
+        views.showEntranceModal ||
+        views.contextMessage !== null ||
+        views.editingMessage !== null ||
+        views.replyingMessage !== null ||
+        views.showEmojiPicker;
+
+      if (isAnyModalOpen) {
+        window.history.pushState({ isFs: true }, "", window.location.href);
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (views.showSettingsModal) setShowSettingsModal(false);
+        if (views.showWhoModal) setShowWhoModal(false);
+        if (views.showCallSummaryModal) setShowCallSummaryModal(false);
+        if (views.inspectMemberId !== null) setInspectMemberId(null);
+        if (views.renamingMemberId !== null) setRenamingMemberId(null);
+        if (views.showEntranceModal) setShowEntranceModal(false);
+        if (views.contextMessage !== null) setContextMessage(null);
+        if (views.editingMessage !== null) setEditingMessage(null);
+        if (views.replyingMessage !== null) setReplyingMessage(null);
+        if (views.showEmojiPicker) setShowEmojiPicker(false);
+        return;
+      }
+
+      if (document.fullscreenElement || showRestoreOverlay) {
+        window.history.pushState({ isFs: true }, "", window.location.href);
+        e.preventDefault();
+        e.stopPropagation();
+        
+        // Attempt to immediately restore fullscreen on back gesture if it exited
+        if (!document.fullscreenElement) {
+          explicitExitRef.current = false;
+          if (restoreTimeoutRef.current !== null) {
+            clearTimeout(restoreTimeoutRef.current);
+          }
+          document.documentElement.requestFullscreen()
+            .then(() => {
+              setShowRestoreOverlay(false);
+            })
+            .catch(() => {
+              restoreTimeoutRef.current = setTimeout(() => {
+                if (!document.fullscreenElement) {
+                  setShowRestoreOverlay(true);
+                }
+              }, 450) as any;
+            });
+        }
+      }
+    };
+
+    const handleMinimizeEvent = () => {
+      explicitExitRef.current = true;
+      // Keep fullscreen mode active when call is minimized per user request
+    };
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    window.addEventListener("popstate", handlePopState, { capture: true });
+    window.addEventListener("minimize-active-call", handleMinimizeEvent);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      window.removeEventListener("popstate", handlePopState, { capture: true });
+      window.removeEventListener("minimize-active-call", handleMinimizeEvent);
+    };
+  }, [showRestoreOverlay]);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      explicitExitRef.current = false;
+      document.documentElement.requestFullscreen()
+        .then(() => {
+          window.history.pushState({ isFs: true }, "", window.location.href);
+        })
+        .catch((err: any) => {
+          console.error(`Error attempting to enable fullscreen: ${err.message}`);
+        });
+    } else {
+      explicitExitRef.current = true;
+      if (document.exitFullscreen) {
+        document.exitFullscreen().then(() => {
+          if (window.history.state?.isFs) {
+            window.history.back();
+          }
+        });
+      }
+    }
+  };
+
+  const handleRestoreFullscreen = () => {
+    explicitExitRef.current = false;
+    document.documentElement.requestFullscreen()
+      .then(() => {
+        setShowRestoreOverlay(false);
+      })
+      .catch((err: any) => {
+        console.error("Failed to restore fullscreen:", err);
+      });
+  };
+
   // Scroll anchor for Chat Message Feed
-  const messageEndRef = useRef<HTMLDivElement | null>(null);
+  const chatMainRef = useRef<HTMLDivElement | null>(null);
+  const isAtBottomRef = useRef<boolean>(true);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (inputText === "" && textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+  }, [inputText]);
 
   // Auto scroll triggers
   const scrollToBottom = () => {
-    messageEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (chatMainRef.current) {
+      chatMainRef.current.scrollTo({
+        top: chatMainRef.current.scrollHeight,
+        behavior: "smooth"
+      });
+    }
+  };
+
+  // Track visual viewport dynamically for mobile soft-keyboard alignment
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!window.visualViewport) {
+      const handleWindowResize = () => {
+        setViewportHeight(window.innerHeight);
+      };
+      window.addEventListener("resize", handleWindowResize);
+      setViewportHeight(window.innerHeight);
+      return () => window.removeEventListener("resize", handleWindowResize);
+    }
+
+    const handleViewportChange = () => {
+      const currentHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      
+      setViewportHeight((prev) => {
+        if (prev === null) return currentHeight;
+        // Skip updating for subpixel micro-jitter and small browser bar expansions (<10px) to stop shaking completely
+        const diff = Math.abs(prev - currentHeight);
+        if (diff < 10) {
+          return prev;
+        }
+        return currentHeight;
+      });
+
+      // Auto-scroll chat to bottom if keyboard open is detected
+      if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") {
+        setTimeout(() => {
+          scrollToBottom();
+        }, 80);
+      }
+    };
+
+    window.visualViewport.addEventListener("resize", handleViewportChange);
+    // Initial sync
+    setViewportHeight(window.visualViewport.height);
+    
+    return () => {
+      window.visualViewport?.removeEventListener("resize", handleViewportChange);
+    };
+  }, []);
+
+  const lastTypingPulse = useRef<number>(0);
+  const handleTypingPulse = () => {
+    if (!groupSessionId) return;
+    const now = Date.now();
+    if (now - lastTypingPulse.current > 2500) {
+      lastTypingPulse.current = now;
+      fetch("/api/group/typing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupSessionId, userId }),
+      }).catch((e) => console.error("Typing error:", e));
+    }
   };
 
   // Sync state loops - regular polling every 1.5 seconds for instant updates (Wi-Fi, calling, settings, locks)
@@ -139,7 +488,28 @@ export default function App() {
 
           if (data.group) {
             const updatedGroup: Group = data.group;
+
+            // Dispatch event for new messages during active syncs
+            if (updatedGroup.messages) {
+              const isFirstSync = processedMessageIdsRef.current.size === 0;
+              updatedGroup.messages.forEach((msg) => {
+                if (!processedMessageIdsRef.current.has(msg.id)) {
+                  processedMessageIdsRef.current.add(msg.id);
+                  if (!isFirstSync) {
+                    window.dispatchEvent(new CustomEvent("new-incoming-sms", { detail: msg }));
+                    if (msg.senderId !== userId) {
+                      playIncomingSmsSound();
+                    }
+                  }
+                }
+              });
+            }
+
             setGroupState(updatedGroup);
+
+            if (data.activeTypingUsers) {
+              setActiveTypingUsers(data.activeTypingUsers);
+            }
 
             // Assign current member representation
             if (updatedGroup.members[userId]) {
@@ -165,14 +535,20 @@ export default function App() {
                 const myAnswerState = activeCall.answers[userId];
                 if (!myAnswerState || myAnswerState.status === "pending") {
                   setIncomingCallRequest(activeCall);
-                } else {
+                  setActiveCallLocal(null);
+                } else if (myAnswerState.status === "answered") {
                   setIncomingCallRequest(null);
+                  setActiveCallLocal(activeCall);
+                } else {
+                  // User rejected or auto-rejected
+                  setIncomingCallRequest(null);
+                  setActiveCallLocal(null);
                 }
               } else {
                 // We are the caller, sync call
                 setOutgoingCallDetails(activeCall);
+                setActiveCallLocal(activeCall);
               }
-              setActiveCallLocal(activeCall);
             } else {
               // No call is active
               setIncomingCallRequest(null);
@@ -197,9 +573,43 @@ export default function App() {
     };
   }, [groupSessionId, userId, activeCallLocal]);
 
-  // Scroll to bottom on load or new messages
+  // Trigger tactile vibration pattern for incoming call request rings
   useEffect(() => {
+    if (incomingCallRequest && !activeCallLocal) {
+      const triggerVibration = () => {
+        if (typeof navigator !== "undefined" && navigator.vibrate) {
+          navigator.vibrate([200, 100, 200]);
+        }
+      };
+      triggerVibration();
+      const intervalId = setInterval(triggerVibration, 2500);
+      return () => clearInterval(intervalId);
+    }
+  }, [incomingCallRequest?.id, !!activeCallLocal]);
+
+  // Register receiver to let nested CallScreen trigger group settings modal overlay
+  useEffect(() => {
+    const handleOpenSettings = () => {
+      setShowSettingsModal(true);
+      setSettingsTab("overlay");
+    };
+    window.addEventListener("open-group-settings", handleOpenSettings);
+    return () => {
+      window.removeEventListener("open-group-settings", handleOpenSettings);
+    };
+  }, []);
+
+  // Sync scroll on room change
+  useEffect(() => {
+    isAtBottomRef.current = true;
     scrollToBottom();
+  }, [groupSessionId]);
+
+  // Scroll to bottom on new messages if currently at the chats finishing point
+  useEffect(() => {
+    if (isAtBottomRef.current) {
+      scrollToBottom();
+    }
   }, [groupState?.messages]);
 
   // Clean local presence records on exit
@@ -319,6 +729,28 @@ export default function App() {
     const textToSend = emojiText !== undefined ? emojiText : inputText;
     if (!textToSend.trim() && !isSticker) return;
 
+    if (editingMessage && emojiText === undefined) {
+      // Perform Message Edit rather than sending new
+      fetch("/api/group/message/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          groupSessionId,
+          messageId: editingMessage.id,
+          userId,
+          newText: textToSend,
+        }),
+      })
+        .then((res) => res.json())
+        .then(() => {
+          setEditingMessage(null);
+          setInputText("");
+        })
+        .catch((err) => console.error("Could not edit message:", err));
+      return;
+    }
+
+    // Send Normal Message or Reply Message
     fetch("/api/group/message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -327,6 +759,13 @@ export default function App() {
         senderId: userId,
         text: textToSend,
         isEmojiSticker: isSticker,
+        replyTo: replyingMessage ? {
+          id: replyingMessage.id,
+          senderId: replyingMessage.senderId,
+          senderName: replyingMessage.senderName,
+          text: replyingMessage.text,
+          isEmojiSticker: replyingMessage.isEmojiSticker,
+        } : undefined,
       }),
     })
       .then((res) => res.json())
@@ -334,9 +773,46 @@ export default function App() {
         if (emojiText === undefined) {
           setInputText("");
         }
+        setReplyingMessage(null);
       })
       .catch((err) => console.error("Could not send msg:", err));
   };
+
+  const deleteMessageLocal = (messageId: string) => {
+    fetch("/api/group/message/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupSessionId, messageId, userId }),
+    })
+      .then((res) => res.json())
+      .then(() => {
+        if (contextMessage?.id === messageId) {
+          setContextMessage(null);
+        }
+      })
+      .catch((err) => console.error("Could not delete message:", err));
+  };
+
+  const reactMessageLocal = (messageId: string, emoji: string) => {
+    fetch("/api/group/message/react", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupSessionId, messageId, userId, emoji }),
+    })
+      .then((res) => res.json())
+      .then(() => {
+        setShowQuickReactMsgId(null);
+      })
+      .catch((err) => console.error("Could not react to message:", err));
+  };
+
+  useEffect(() => {
+    if (editingMessage) {
+      setInputText(editingMessage.text);
+    } else {
+      setInputText("");
+    }
+  }, [editingMessage]);
 
   // Handle Nickname Custom Changes (saved locally)
   const handleSetNickname = (e: React.FormEvent) => {
@@ -349,6 +825,7 @@ export default function App() {
     };
     setCustomNames(updated);
     localStorage.setItem("pg_custom_nicknames", JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent("pg-nicknames-updated"));
     setRenamingMemberId(null);
     setTempNickname("");
   };
@@ -358,6 +835,47 @@ export default function App() {
       return `${customNames[mId] || defaultName} (You)`;
     }
     return customNames[mId] || defaultName;
+  };
+
+  const getNicknameByReplyTo = (replyTo: { id: string; senderId?: string; senderName: string }) => {
+    if (replyTo.senderId) {
+      return customNames[replyTo.senderId] || replyTo.senderName;
+    }
+    // Fallback: match by senderName
+    if (groupState && groupState.members) {
+      const match = (Object.values(groupState.members) as any[]).find(
+        (m: any) => m.name === replyTo.senderName
+      );
+      if (match && customNames[(match as any).id]) {
+        return customNames[(match as any).id];
+      }
+    }
+    return replyTo.senderName;
+  };
+
+  const handleGoToOriginalMessage = (originalMsgId: string) => {
+    if (chatSearchQuery) {
+      setChatSearchQuery("");
+    }
+    
+    // We retry searching the DOM element to support slower renders or pending layout calculations
+    let attempts = 0;
+    const tryScroll = () => {
+      const el = document.getElementById(`msg-${originalMsgId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setHighlightedMessageId(originalMsgId);
+        setTimeout(() => {
+          setHighlightedMessageId(null);
+        }, 2500);
+      } else if (attempts < 15) {
+        attempts++;
+        setTimeout(tryScroll, 40);
+      }
+    };
+    
+    // Start trying scrolling after short delay to let react state update bubble up
+    setTimeout(tryScroll, 40);
   };
 
   // Call management features
@@ -374,31 +892,6 @@ export default function App() {
       .then((data) => {
         setActiveCallLocal(data.call);
         setOutgoingCallDetails(data.call);
-        
-        // Trigger client-side countdown matching server timers: after 1m 2s, close dial screen and present report
-        setTimeout(() => {
-          // Fetch final call state directly from server before wiping
-          fetch(`/api/group/state/${groupSessionId}?userId=${userId}`)
-            .then((r) => r.json())
-            .then((syncData) => {
-              if (syncData.group && syncData.group.call) {
-                const finalAnswers: { [memberId: string]: string } = {};
-                Object.entries(syncData.group.call.answers || {}).forEach(([pId, val]: [string, any]) => {
-                  finalAnswers[pId] = val.status === "pending" ? "Auto-Rejected (No Response)" : val.status;
-                });
-                
-                // Show completed summary popup window
-                setEndedCallSummary({
-                  answers: finalAnswers,
-                  groupCall: syncData.group.call.isGroupCall,
-                });
-                setShowCallSummaryModal(true);
-              }
-              // Force clean call layout
-              setActiveCallLocal(null);
-              setOutgoingCallDetails(null);
-            });
-        }, 62000);
       })
       .catch((err) => console.error(err));
   };
@@ -575,11 +1068,27 @@ export default function App() {
   const hasSharedWifiTunnel = activeWifiConnections.length > 0;
   const topSsidShared = hasSharedWifiTunnel ? activeWifiConnections[activeWifiConnections.length - 1] : null;
 
+  // Local filtered messages for chat search query
+  const filteredMessages = groupState
+    ? groupState.messages.filter((msg) => {
+        if (!showSearchBar || !chatSearchQuery) return true;
+        const senderName = getRenderedLabel(msg.senderId, msg.senderName);
+        const query = chatSearchQuery.toLowerCase();
+        return (
+          msg.text.toLowerCase().includes(query) ||
+          senderName.toLowerCase().includes(query)
+        );
+      })
+    : [];
+
   return (
-    <div className="w-screen h-screen bg-black text-white font-sans overflow-hidden flex flex-col justify-between select-none relative">
+    <div 
+      className="w-screen bg-black text-white font-sans overflow-hidden flex flex-col justify-between select-none relative"
+      style={{ height: viewportHeight ? `${viewportHeight}px` : "100vh" }}
+    >
       
       {/* 5-Second Security Alert Banner */}
-      {lockNotification && (
+      {lockNotification && !activeCallLocal && (
         <div className="absolute top-4 left-4 right-4 z-50 bg-gradient-to-r from-red-600 to-amber-600 text-white font-semibold text-xs py-3 px-4 rounded-xl shadow-2xl border border-white/10 animate-bounce flex items-center gap-2 max-w-md mx-auto justify-center">
           <ShieldAlert className="w-5 h-5 animate-pulse text-yellow-300" />
           <span>{lockNotification}</span>
@@ -591,7 +1100,7 @@ export default function App() {
         <div className="flex-1 flex flex-col justify-between overflow-hidden relative">
           
           {/* Main App Bar Header */}
-          <header className="px-4 py-3 bg-zinc-950 border-b border-zinc-900 flex items-center justify-between shadow-md">
+          <header className="sticky top-0 z-40 w-full px-4 py-3 bg-zinc-950 border-b border-zinc-900 flex items-center justify-between shadow-md shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center shadow-lg font-bold text-black border border-amber-400">
                 #
@@ -631,6 +1140,18 @@ export default function App() {
             {/* Quick Action Controls */}
             <div className="flex items-center gap-1">
               <button
+                onClick={toggleFullscreen}
+                className="p-2 hover:bg-zinc-900 text-zinc-400 hover:text-amber-400 rounded-lg transition-all cursor-pointer mr-1"
+                title={isFullscreen ? "Exit Fullscreen (Chrome)" : "Enter Fullscreen (Chrome)"}
+              >
+                {isFullscreen ? (
+                  <Minimize className="w-4.5 h-4.5" />
+                ) : (
+                  <Maximize className="w-4.5 h-4.5" />
+                )}
+              </button>
+
+              <button
                 onClick={initiateCallAction}
                 className="p-2 hover:bg-zinc-900 text-zinc-300 hover:text-amber-400 rounded-lg transition-all cursor-pointer"
                 title="Start Audio/Video Line Call"
@@ -647,7 +1168,7 @@ export default function App() {
                 </button>
 
                 {/* Styled 3-Dots Dropdown menu */}
-                {showThreeDots && (
+                {showThreeDots && !activeCallLocal && (
                   <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-zinc-950 border border-zinc-900 shadow-2xl z-40 py-1 font-medium text-xs">
                     <button
                       onClick={initiateCallAction}
@@ -673,6 +1194,22 @@ export default function App() {
                       <span>Who in Group ({listMembersArray.length})</span>
                     </button>
 
+                    <button
+                      onClick={() => {
+                        setShowSearchBar((prev) => {
+                          const val = !prev;
+                          if (!val) setChatSearchQuery("");
+                          return val;
+                        });
+                        setShowThreeDots(false);
+                      }}
+                      className="w-full text-left px-3 py-2 flex items-center gap-2 text-zinc-200 hover:bg-zinc-900 hover:text-white transition-all border-t border-zinc-900/60"
+                      title="Slide open message search panel"
+                    >
+                      <Search className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>{showSearchBar ? "Hide Search Bar" : "Search Messages"}</span>
+                    </button>
+
                     {!groupState.isLocked && (
                       <button
                         onClick={() => { exitGroupAction(); setShowThreeDots(false); }}
@@ -683,7 +1220,7 @@ export default function App() {
                       </button>
                     )}
 
-                    {isCreatorOfGroup && (
+                    {isCurrentlyAdmin && (
                       <button
                         onClick={() => { deleteGroupAction(); setShowThreeDots(false); }}
                         className="w-full text-left px-3 py-2 flex items-center gap-2 text-red-500 hover:bg-red-900/20 font-bold transition-all border-t border-zinc-900/60"
@@ -700,7 +1237,7 @@ export default function App() {
 
           {/* Wi-Fi Simulator banner bar */}
           {hasSharedWifiTunnel && topSsidShared && (
-            <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/20 flex sm:hidden items-center justify-between text-[10px] font-mono text-amber-400">
+            <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/20 flex sm:hidden items-center justify-between text-[10px] font-mono text-amber-400 shrink-0">
               <span className="flex items-center gap-1.5">
                 <Wifi className="w-3.5 h-3.5" />
                 <span>Tunneling cellular bandwidth through shared Wi-Fi SSID ({topSsidShared.ssid})</span>
@@ -708,16 +1245,71 @@ export default function App() {
             </div>
           )}
 
+          {/* Local Text Search Bar */}
+          <AnimatePresence>
+            {showSearchBar && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.25, ease: "easeInOut" }}
+                className="overflow-hidden shrink-0"
+              >
+                <div className="px-4 py-2 bg-zinc-950/70 border-b border-zinc-900 flex items-center justify-between gap-3">
+                  <div className="flex-1 max-w-md relative flex items-center">
+                    <Search className="absolute left-3 w-4 h-4 text-zinc-400" />
+                    <input
+                      type="text"
+                      value={chatSearchQuery}
+                      onChange={(e) => setChatSearchQuery(e.target.value)}
+                      placeholder="Search messages by content or sender..."
+                      className="w-full text-xs bg-zinc-900/50 border border-zinc-800/80 focus:border-amber-500/40 focus:ring-1 focus:ring-amber-500/20 outline-none rounded-xl pl-9 pr-8 py-1.5 text-zinc-100 placeholder-zinc-500 transition-all font-sans"
+                    />
+                    {chatSearchQuery && (
+                      <button
+                        onClick={() => setChatSearchQuery("")}
+                        className="absolute right-2.5 p-1 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg transition-all cursor-pointer border-0 bg-transparent flex items-center justify-center animate-scale-up"
+                        title="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {chatSearchQuery && (
+                    <div className="text-[10px] font-mono bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full shrink-0 animate-scale-up flex items-center">
+                      Found {filteredMessages.length} msg{filteredMessages.length !== 1 ? 's' : ''}
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* Messages Feed View */}
-          <main className="flex-1 overflow-y-auto bg-[#030303] px-4 py-4 space-y-3.5">
+          <main
+            ref={chatMainRef}
+            onScroll={(e) => {
+              const target = e.currentTarget;
+              const { scrollTop, scrollHeight, clientHeight } = target;
+              const atBottom = scrollHeight - scrollTop - clientHeight < 80;
+              isAtBottomRef.current = atBottom;
+            }}
+            className="flex-1 overflow-y-auto bg-[#030303] px-4 py-4 space-y-3.5"
+          >
             {groupState.messages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-6 bg-zinc-950/20 rounded-3xl border border-zinc-900/60 max-w-sm mx-auto">
                 <Radio className="w-10 h-10 text-amber-500/40 animate-pulse mb-3" />
                 <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-widest mb-1">Encrypted Room Sealed</h3>
                 <p className="text-xs text-zinc-500 leading-relaxed">No data records synced. Initiate chat messages below. All transactions remain completely ephemeral.</p>
               </div>
+            ) : filteredMessages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center p-8 bg-zinc-950/20 rounded-3xl border border-zinc-900/60 max-w-sm mx-auto my-12 animate-scale-up">
+                <Search className="w-8 h-8 text-zinc-600 mb-3" />
+                <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1">No matches found</h3>
+                <p className="text-[11px] text-zinc-500 leading-relaxed max-w-[240px] mx-auto">We couldn't find any messages matching &ldquo;{chatSearchQuery}&rdquo;.</p>
+              </div>
             ) : (
-              groupState.messages.map((msg) => {
+              filteredMessages.map((msg) => {
                 const isMyMessage = msg.senderId === userId;
                 const isSystem = msg.senderId === "system";
 
@@ -735,26 +1327,119 @@ export default function App() {
                 return (
                   <div
                     key={msg.id}
-                    className={`flex items-start gap-2.5 animate-fade-in ${
+                    id={`msg-${msg.id}`}
+                    className={`flex items-start gap-2.5 animate-fade-in relative select-none touch-pan-y ${
                       isMyMessage ? "justify-end" : "justify-start"
                     }`}
+                    onContextMenu={(e) => {
+                      if (isSystem) return;
+                      e.preventDefault();
+                      setContextMessage(msg);
+                      if (navigator.vibrate) {
+                        navigator.vibrate(40);
+                      }
+                    }}
+                    onDoubleClick={(e) => {
+                      if (isSystem) return;
+                      e.stopPropagation();
+                      setReplyingMessage(msg);
+                      if (navigator.vibrate) {
+                        navigator.vibrate(30);
+                      }
+                    }}
+                    onPointerDown={(e) => {
+                      if (isSystem) return;
+                      touchStartX.current = e.clientX;
+                      setDraggedMsgId(msg.id);
+                      setDragOffset(0);
+
+                      // Capture pointer to allow sliding securely on mobile
+                      e.currentTarget.setPointerCapture(e.pointerId);
+
+                      // Setup long press timer
+                      if (longPressTimer.current) {
+                        clearTimeout(longPressTimer.current);
+                      }
+                      longPressTimer.current = setTimeout(() => {
+                        setContextMessage(msg);
+                        setDraggedMsgId(null);
+                        setDragOffset(0);
+                        if (navigator.vibrate) {
+                          navigator.vibrate(50);
+                        }
+                      }, 550);
+                    }}
+                    onPointerMove={(e) => {
+                      if (draggedMsgId !== msg.id) return;
+                      const deltaX = e.clientX - touchStartX.current;
+                      if (Math.abs(deltaX) > 10) {
+                        if (longPressTimer.current) {
+                          clearTimeout(longPressTimer.current);
+                          longPressTimer.current = null;
+                        }
+                      }
+                      // sliding from right to left (deltaX is negative)
+                      if (deltaX < 0) {
+                        setDragOffset(Math.max(deltaX, -80));
+                      }
+                    }}
+                    onPointerUp={(e) => {
+                      if (longPressTimer.current) {
+                        clearTimeout(longPressTimer.current);
+                        longPressTimer.current = null;
+                      }
+                      if (draggedMsgId === msg.id) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                        if (dragOffset < -50) {
+                          setReplyingMessage(msg);
+                          if (navigator.vibrate) {
+                            navigator.vibrate(30);
+                          }
+                        }
+                      }
+                      setDraggedMsgId(null);
+                      setDragOffset(0);
+                    }}
+                    onPointerCancel={() => {
+                      if (longPressTimer.current) {
+                        clearTimeout(longPressTimer.current);
+                        longPressTimer.current = null;
+                      }
+                      setDraggedMsgId(null);
+                      setDragOffset(0);
+                    }}
+                    style={{
+                      transform: draggedMsgId === msg.id && dragOffset < 0 ? `translateX(${dragOffset}px)` : "none",
+                      transition: draggedMsgId === msg.id ? "none" : "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
+                    }}
                   >
+                    {/* Sliding Swipe Behind Layer Reply indicator on right edge */}
+                    {draggedMsgId === msg.id && dragOffset < -15 && (
+                      <div className="absolute right-[-2.5rem] top-1/2 -translate-y-1/2 flex items-center justify-center p-1.5 rounded-full bg-zinc-900 border border-zinc-800 text-amber-500 scale-90">
+                        <CornerUpLeft className="w-3.5 h-3.5 text-amber-500 flip-horizontal" style={{ transform: "scaleX(-1)" }} />
+                      </div>
+                    )}
+
                     {!isMyMessage && (
                       <div 
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setInspectMemberId(msg.senderId);
                           setInspectEditNickname(customNames[msg.senderId] || "");
                         }}
-                        className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-xs font-mono font-bold text-zinc-400 cursor-pointer hover:bg-amber-500/10 hover:border-amber-500/30 transition-all"
+                        className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-xs font-mono font-bold text-zinc-400 cursor-pointer hover:bg-amber-500/10 hover:border-amber-500/30 transition-all shrink-0 animate-scale-up"
                         title="Inspect Peer Node Terminal"
                       >
                         📡
                       </div>
                     )}
 
-                    <div className="flex flex-col max-w-[70%] text-left">
+                    <div className={`flex flex-col max-w-[70%] text-left p-1 rounded-xl transition-all duration-500 ${
+                      msg.id === highlightedMessageId ? "bg-amber-500/10 ring-1 ring-amber-500/30 scale-[1.01] px-2" : ""
+                    }`}>
                       <span 
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setInspectMemberId(msg.senderId);
                           setInspectEditNickname(customNames[msg.senderId] || "");
                         }}
@@ -763,6 +1448,25 @@ export default function App() {
                       >
                         {getRenderedLabel(msg.senderId, msg.senderName)}
                       </span>
+
+                      {/* Display Reply To Reference Header */}
+                      {msg.replyTo && (
+                        <div 
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (msg.replyTo) {
+                              handleGoToOriginalMessage(msg.replyTo.id);
+                            }
+                          }}
+                          className="mb-1 p-2 rounded-lg bg-zinc-950/70 border-l-2 border-amber-500/80 text-[10px] text-zinc-400 font-mono truncate max-w-full flex flex-col cursor-pointer hover:bg-amber-500/10 hover:text-zinc-200 transition-all"
+                          title="Click to go to original message"
+                        >
+                          <span className="text-amber-400 font-bold text-[9px] uppercase tracking-wider">
+                            {getNicknameByReplyTo(msg.replyTo)}
+                          </span>
+                          <span className="truncate opacity-80">{msg.replyTo.isEmojiSticker ? "🖼️ Blended Sticker" : msg.replyTo.text}</span>
+                        </div>
+                      )}
 
                       {msg.isEmojiSticker ? (
                         <div className="relative group p-1.5 bg-zinc-950 rounded-2xl border border-zinc-900 max-w-[190px] shadow-lg">
@@ -776,6 +1480,13 @@ export default function App() {
                             Blended Fused
                           </div>
                         </div>
+                      ) : isSingleEmoji(msg.text) ? (
+                        <TelegramAnimatedEmoji
+                          emoji={msg.text}
+                          messageId={msg.id}
+                          groupSessionId={groupSessionId}
+                          lastTappedAt={msg.lastTappedAt}
+                        />
                       ) : (
                         <div
                           className={`px-3.5 py-2.5 text-xs rounded-2xl leading-relaxed whitespace-pre-wrap ${
@@ -787,33 +1498,138 @@ export default function App() {
                           {msg.text}
                         </div>
                       )}
+
+                      {/* Display Message Reactions list */}
+                      {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5 leading-none">
+                          {Object.entries(msg.reactions).map(([emo, userIds]) => {
+                            const list = userIds as string[];
+                            const hasIReacted = list.includes(userId);
+                            return (
+                              <button
+                                key={emo}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  reactMessageLocal(msg.id, emo);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] border transition-all cursor-pointer ${
+                                  hasIReacted
+                                    ? "bg-amber-500/20 border-amber-500/50 text-amber-300 font-semibold"
+                                    : "bg-zinc-950/80 border-zinc-850 text-zinc-400 hover:text-white"
+                                }`}
+                                title={`Reacted by: ${list.map((id) => (groupState.members[id]?.name || "Peer")).join(", ")}`}
+                              >
+                                <span>{emo}</span>
+                                <span className="text-[8px] font-mono opacity-80">{list.length}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                       
-                      <span className="text-[8px] text-zinc-650 mt-0.5 font-mono">
-                        {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
+                      {/* Go to original SMS locator button */}
+                      {showSearchBar && chatSearchQuery.trim() !== "" && (
+                        <div className="mt-1">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleGoToOriginalMessage(msg.id);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-[9px] font-mono text-amber-400 hover:bg-amber-500 hover:text-black transition-all cursor-pointer shadow-sm active:scale-95"
+                            title="Jump to original location in full chat history"
+                          >
+                            <MapPin className="w-2.5 h-2.5" />
+                            <span>Go to original SMS</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[8px] text-zinc-650 font-mono">
+                          {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          {msg.editedAt && <span className="text-amber-500/80 ml-1.5 italic font-sans">(edited)</span>}
+                        </span>
+
+                        {isMyMessage && (
+                          <span className="inline-flex items-center">
+                            {msg.seenBy && msg.seenBy.filter(id => id !== userId).length > 0 ? (
+                              <span className="text-amber-500 font-bold text-[9px] tracking-tighter" title={`Seen by: ${msg.seenBy.filter(id => id !== userId).map(id => groupState.members[id]?.name || "Peer").join(', ')}`}>✓✓ Seen</span>
+                            ) : (
+                              <span className="text-zinc-650 text-[9px]" title="Sent (Unseen)">✓ Sent</span>
+                            )}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
               })
             )}
-            <div ref={messageEndRef} />
+            <div className="h-1" />
           </main>
 
+          {/* Active typing indicators panel */}
+          {activeTypingUsers.length > 0 && (
+            <div className="px-4 py-1.5 bg-zinc-950 text-[10px] font-mono text-amber-500/95 flex items-center gap-2 border-t border-zinc-900/80 animate-fade-in shrink-0">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+              </span>
+              <span>
+                {activeTypingUsers.map(u => customNames[u.id] || u.name).join(", ")} {activeTypingUsers.length === 1 ? "is" : "are"} typing...
+              </span>
+            </div>
+          )}
+
+          {/* Active Reply Banner panel */}
+          {replyingMessage && (
+            <div className="px-4 py-2 bg-zinc-950 border-t border-zinc-900/80 flex items-center justify-between text-zinc-300 text-xs shrink-0 animate-fade-in">
+              <div className="flex flex-col border-l-2 border-amber-500 pl-2">
+                <span className="text-amber-500 font-mono text-[9px] uppercase font-bold tracking-widest">Replying to {customNames[replyingMessage.senderId] || replyingMessage.senderName}</span>
+                <span className="text-zinc-400 truncate text-[11px] max-w-[240px]">{replyingMessage.isEmojiSticker ? "🖼️ Blended Sticker" : replyingMessage.text}</span>
+              </div>
+              <button
+                onClick={() => setReplyingMessage(null)}
+                className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-900 transition-all cursor-pointer"
+                title="Cancel Reply"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Active Edit Banner panel */}
+          {editingMessage && (
+            <div className="px-4 py-2 bg-zinc-950 border-t border-zinc-900/80 flex items-center justify-between text-zinc-300 text-xs shrink-0 animate-fade-in">
+              <div className="flex flex-col border-l-2 border-amber-500 pl-2">
+                <span className="text-amber-500 font-mono text-[9px] uppercase font-bold tracking-widest">Editing sms</span>
+                <span className="text-zinc-450 truncate text-[11px] max-w-[240px]">{editingMessage.text}</span>
+              </div>
+              <button
+                onClick={() => setEditingMessage(null)}
+                className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-900 transition-all cursor-pointer"
+                title="Cancel Edit"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {/* Typing Action Drawer on Bottom */}
-          <footer className="p-3 bg-zinc-950 border-t border-zinc-900 flex items-center gap-2 relative">
-            <div className="relative">
+          <footer className="p-3 bg-zinc-950 border-t border-zinc-900 flex items-end gap-2 relative shrink-0">
+            <div className="relative mb-0.5">
               <button
                 onClick={() => setShowEmojiPicker((p) => !p)}
                 className={`p-2 rounded-lg transition-all cursor-pointer ${
                   showEmojiPicker ? "bg-amber-500 text-black font-bold" : "hover:bg-zinc-900 text-amber-500 hover:text-amber-400"
                 }`}
-                title="Blend Multiple Emojis"
+                title="Typing Emoji"
               >
                 <Smile className="w-5 h-5" />
               </button>
-
-              {showEmojiPicker && (
-                <div className="absolute bottom-12 left-0 z-50">
+ 
+              {showEmojiPicker && !activeCallLocal && (
+                <div className="absolute bottom-12 left-0 z-50 animate-scale-up">
                   <EmojiSelector
                     onSelectEmoji={(em, isSticker) => {
                       if (isSticker) {
@@ -823,27 +1639,62 @@ export default function App() {
                       }
                     }}
                     onClose={() => setShowEmojiPicker(false)}
+                    onBackspace={() => {
+                      setInputText((prev) => {
+                        const symbols = Array.from(prev);
+                        if (symbols.length > 0) {
+                          symbols.pop();
+                          return symbols.join("");
+                        }
+                        return prev;
+                      });
+                    }}
                   />
                 </div>
               )}
             </div>
 
-            <input
-              type="text"
+            <textarea
+              ref={textareaRef}
+              rows={1}
               value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") sendMessageLocal();
+              onChange={(e) => {
+                setInputText(e.target.value);
+                handleTypingPulse();
+                
+                // Auto-expand height within limit
+                e.target.style.height = "auto";
+                e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
               }}
-              placeholder="Send message securely..."
-              className="flex-1 px-4 py-2 bg-zinc-900 text-white text-xs border border-zinc-800 focus:border-amber-500 focus:outline-none rounded-xl"
+              onKeyDown={(e) => {
+                if (e.key === " ") {
+                  e.preventDefault();
+                  const start = e.currentTarget.selectionStart;
+                  const end = e.currentTarget.selectionEnd;
+                  const value = e.currentTarget.value;
+                  const newValue = value.substring(0, start) + "\n" + value.substring(end);
+                  setInputText(newValue);
+                  
+                  // Reset cursor position to right after the inserted newline and update height
+                  setTimeout(() => {
+                    if (textareaRef.current) {
+                      textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 1;
+                      textareaRef.current.style.height = "auto";
+                      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+                    }
+                  }, 0);
+                }
+              }}
+              placeholder={editingMessage ? "Edit secure sms..." : "Send message securely..."}
+              className="flex-1 min-h-[38px] max-h-32 px-4 py-2.5 bg-zinc-900 text-white text-xs border border-zinc-850 focus:border-amber-500 focus:outline-none rounded-xl font-medium tracking-wide resize-none scrollbar-thin overflow-y-auto"
             />
 
             <button
               onClick={() => sendMessageLocal()}
-              className="p-2 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all shadow-md active:scale-95 cursor-pointer"
+              className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all shadow-md active:scale-95 cursor-pointer flex items-center justify-center shrink-0 min-w-[64px] h-[38px] mb-0.5"
+              title="Send Secure Message"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-5 h-5" />
             </button>
           </footer>
 
@@ -867,10 +1718,10 @@ export default function App() {
 
           <div className="max-w-xs text-center space-y-4">
             <h2 className="text-xl font-bold tracking-widest text-zinc-400 font-sans uppercase">
-              Dark Mode Console
+              PRIVACY MODE CONSOLE
             </h2>
             <p className="text-xs text-zinc-650 leading-relaxed font-mono">
-              Press the hardware node micro-controller in the top right corner to configure active join/create operations.
+              Press Something what you see to configure active join/create operations.
             </p>
           </div>
 
@@ -982,7 +1833,7 @@ export default function App() {
             </button>
 
             {/* Slider Switcher Menu Tabs */}
-            <div className="grid grid-cols-2 gap-1 bg-zinc-900 p-1 rounded-xl mb-4 text-xs font-semibold border border-zinc-850">
+            <div className="grid grid-cols-3 gap-1 bg-zinc-900 p-1 rounded-xl mb-4 text-[10px] font-semibold border border-zinc-850">
               <button
                 onClick={() => setSettingsTab("wifi")}
                 className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
@@ -998,6 +1849,14 @@ export default function App() {
                 }`}
               >
                 🔒 Group Lock
+              </button>
+              <button
+                onClick={() => setSettingsTab("overlay")}
+                className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                  settingsTab === "overlay" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                🔔 Call Overlay
               </button>
             </div>
 
@@ -1040,7 +1899,7 @@ export default function App() {
                   </button>
                 </form>
               </div>
-            ) : (
+            ) : settingsTab === "lock" ? (
               <div className="space-y-3.5">
                 {groupState.isLocked ? (
                   <>
@@ -1114,13 +1973,56 @@ export default function App() {
                   </>
                 )}
               </div>
+            ) : (
+              <div className="space-y-3.5">
+                <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
+                  <span className="text-amber-500 text-sm">🔔</span> SMS Overlay Notification
+                </h3>
+                <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
+                  Configure the visual intensity of the temporary SMS overlay popup when active inside a video or voice call (Max 75%).
+                </p>
+
+                <div className="space-y-3 bg-zinc-900/60 p-4 rounded-xl border border-zinc-850">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Current Intensity</span>
+                    <span className="text-xs font-bold text-amber-500 font-mono bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-md">
+                      {callNotificationIntensity}%
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <input
+                      type="range"
+                      min="10"
+                      max="75"
+                      value={callNotificationIntensity}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        setCallNotificationIntensity(val);
+                        localStorage.setItem("call_notification_intensity", String(val));
+                        window.dispatchEvent(new CustomEvent("call-notification-intensity-changed"));
+                      }}
+                      className="w-full accent-amber-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[9px] text-zinc-500 font-mono">
+                      <span>10% (Dim)</span>
+                      <span>40% (Default)</span>
+                      <span>75% (Maximum)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-amber-950/20 border border-amber-900/30 rounded-xl text-[10px] text-amber-400 font-mono leading-relaxed">
+                  💡 IN-CALL SMS: Incoming texts show for 3 seconds in the top-left corner of the call feed using your selected overlay intensity.
+                </div>
+              </div>
             )}
           </div>
         </div>
       )}
 
       {/* 4. Who's in the Group Directory List Modal Screen */}
-      {showWhoModal && groupState && (
+      {showWhoModal && !activeCallLocal && groupState && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left">
             <button
@@ -1216,7 +2118,7 @@ export default function App() {
       )}
 
       {/* 5. Client Nickname Configuration Slide dialog */}
-      {renamingMemberId && (
+      {renamingMemberId && !activeCallLocal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl text-left">
             <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-widest mb-1 flex items-center gap-1.5">
@@ -1290,15 +2192,15 @@ export default function App() {
               <div className="flex items-center gap-1.5 mt-2">
                 <button
                   onClick={answerCallAction}
-                  className="flex-1 py-1 px-3 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[10px] uppercase rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer shadow-md"
+                  className="flex-1 py-1.5 px-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[10px] uppercase rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer shadow-md"
                 >
-                  <UserCheck className="w-3.5 h-3.5" /> Answer
+                  <UserCheck className="w-3.5 h-3.5" /> answer the call
                 </button>
                 <button
                   onClick={rejectCallAction}
-                  className="flex-1 py-1 px-3 bg-red-600 hover:bg-red-500 text-white font-bold text-[10px] uppercase rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer shadow-md"
+                  className="flex-1 py-1.5 px-2 bg-red-600 hover:bg-red-500 text-white font-bold text-[10px] uppercase rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer shadow-md"
                 >
-                  <X className="w-3.5 h-3.5" /> Reject
+                  <X className="w-3.5 h-3.5" /> reject the call
                 </button>
               </div>
             </div>
@@ -1370,7 +2272,7 @@ export default function App() {
       )}
 
       {/* 9. Dynamic Node Device Inspector Modal Overlay */}
-      {inspectMemberId && groupState && (
+      {inspectMemberId && !activeCallLocal && groupState && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left">
             <button
@@ -1498,6 +2400,7 @@ export default function App() {
                               }
                               setCustomNames(updated);
                               localStorage.setItem("pg_custom_nicknames", JSON.stringify(updated));
+                              window.dispatchEvent(new CustomEvent("pg-nicknames-updated"));
                               setInspectEditNickname("");
                             }}
                             className="px-3 py-1 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold rounded-lg transition-all cursor-pointer"
@@ -1514,6 +2417,165 @@ export default function App() {
                 </div>
               );
             })()}
+          </div>
+        </div>
+      )}
+
+      {/* Dynamic Long-Press Context Actions Overlay */}
+      {contextMessage && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 z-50 animate-fade-in" onClick={() => setContextMessage(null)}>
+          <div 
+            className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-3xl overflow-hidden p-5 shadow-2xl animate-scale-up text-left"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between mb-4 border-b border-zinc-900 pb-3">
+              <div>
+                <h3 className="text-xs font-mono font-bold text-amber-500 uppercase tracking-widest text-[9px]">Message Actions</h3>
+                <p className="text-[10px] text-zinc-500 mt-0.5 truncate max-w-[200px]">
+                  {contextMessage.isEmojiSticker ? "Blended Emoji Sticker" : contextMessage.text}
+                </p>
+              </div>
+              <button 
+                onClick={() => setContextMessage(null)}
+                className="p-1 hover:bg-zinc-900 text-zinc-400 hover:text-white rounded-lg transition-all"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* QUICK EMOJI REACTIONS ROW */}
+            <div className="mb-4">
+              <span className="text-[9px] font-mono font-bold text-zinc-500 uppercase block mb-1.5">Quick React</span>
+              <div className="flex items-center justify-between bg-zinc-900/60 p-2 rounded-2xl border border-zinc-900 overflow-x-auto gap-1">
+                {["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "🔥", "🚀"].map((emo) => {
+                  const reactionsList = contextMessage.reactions?.[emo] || [];
+                  const list = reactionsList as string[];
+                  const isReacted = list.includes(userId);
+                  return (
+                    <button
+                      key={emo}
+                      onClick={() => {
+                        reactMessageLocal(contextMessage.id, emo);
+                        setContextMessage(null);
+                      }}
+                      className={`text-lg p-1.5 rounded-xl transition-all hover:scale-125 cursor-pointer active:scale-95 shrink-0 ${
+                        isReacted ? "bg-amber-500/20 text-amber-400" : ""
+                      }`}
+                    >
+                      {emo}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* EXPANDED FULL EMOJI REACTION SECTIONS */}
+            <div className="mb-4 bg-zinc-910/50 p-2.5 rounded-2xl border border-zinc-900">
+              <span className="text-[9px] font-mono font-bold text-zinc-400 uppercase block mb-1.5 tracking-wider">All Emojis ({reactCategory})</span>
+              
+              {/* Category selector row */}
+              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none mb-2 pb-1 border-b border-zinc-900/60 select-all">
+                {(["smileys", "people", "animals", "nature", "food", "drink", "activity", "travel", "places", "objects", "symbols", "flags"] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setReactCategory(cat)}
+                    className={`px-2 py-0.5 rounded text-[8px] uppercase font-bold tracking-wider whitespace-nowrap transition-all cursor-pointer ${
+                      reactCategory === cat
+                        ? "bg-amber-500 text-black font-extrabold"
+                        : "text-zinc-400 hover:text-white bg-zinc-900/50"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Emoji grid scroll area */}
+              <div className="grid grid-cols-7 gap-1 h-32 overflow-y-auto content-start pr-0.5">
+                {(EMOJI_CATEGORIES[reactCategory as keyof typeof EMOJI_CATEGORIES] || []).map((emo) => {
+                  const reactionsList = contextMessage.reactions?.[emo] || [];
+                  const list = reactionsList as string[];
+                  const isReacted = list.includes(userId);
+                  return (
+                    <button
+                      key={emo}
+                      onClick={() => {
+                        reactMessageLocal(contextMessage.id, emo);
+                        setContextMessage(null);
+                      }}
+                      className={`text-base p-1 rounded-lg hover:bg-zinc-900/80 transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center ${
+                        isReacted ? "bg-amber-500/20 text-amber-300 font-semibold" : ""
+                      }`}
+                    >
+                      {emo}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ACTION DIRECTORY */}
+            <div className="space-y-2">
+              <button
+                onClick={() => {
+                  setReplyingMessage(contextMessage);
+                  setContextMessage(null);
+                }}
+                className="w-full py-2.5 px-4 bg-zinc-900 hover:bg-zinc-850 border border-zinc-850 text-left text-xs font-medium text-zinc-200 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer"
+              >
+                <CornerUpLeft className="w-4 h-4 text-amber-500" />
+                <span>Mention & Reply sms</span>
+              </button>
+
+              {contextMessage.senderId === userId && (
+                <button
+                  onClick={() => {
+                    setEditingMessage(contextMessage);
+                    setContextMessage(null);
+                  }}
+                  className="w-full py-2.5 px-4 bg-zinc-900 hover:bg-zinc-850 border border-zinc-850 text-left text-xs font-medium text-zinc-200 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer"
+                >
+                  <Edit3 className="w-4 h-4 text-emerald-500" />
+                  <span>Edit sms content</span>
+                </button>
+              )}
+
+              {/* Delete Message action: allowed if it is my message, or I am admin/creator */}
+              {(contextMessage.senderId === userId || groupState?.creatorId === userId) && (
+                <button
+                  onClick={() => {
+                    deleteMessageLocal(contextMessage.id);
+                    setContextMessage(null);
+                  }}
+                  className="w-full py-2.5 px-4 bg-red-950/20 hover:bg-red-950/40 border border-red-900/30 text-left text-xs font-bold text-red-400 hover:text-red-300 rounded-xl flex items-center gap-2.5 transition-all cursor-pointer mt-1"
+                >
+                  <Trash2 className="w-4 h-4 text-red-500" />
+                  <span>Delete sms permanently</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRestoreOverlay && (
+        <div 
+          onClick={handleRestoreFullscreen}
+          className="absolute inset-0 z-[9999] bg-black/95 backdrop-blur-lg flex flex-col items-center justify-center p-6 text-center animate-fade-in cursor-pointer select-none"
+        >
+          <div className="max-w-md p-6 bg-zinc-950 rounded-2xl border border-zinc-800/80 shadow-2xl space-y-4 pointer-events-none">
+            <div className="w-12 h-12 bg-amber-500/10 text-amber-500 rounded-full flex items-center justify-center mx-auto animate-pulse">
+              <Maximize className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-semibold text-zinc-100 font-sans">Fullscreen Mode Restricted</h3>
+            <p className="text-xs text-zinc-400 leading-relaxed font-sans">
+              Pressing the "Esc" key or "Back" navigation gesture is disabled for exiting fullscreen. You must use the designated Fullscreen button switch to slide out of fullscreen mode.
+            </p>
+            <div className="pt-2">
+              <span className="inline-block text-[10px] font-mono uppercase tracking-wider text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full border border-amber-500/20 font-semibold animate-pulse">
+                Click anywhere to resume Fullscreen
+              </span>
+            </div>
           </div>
         </div>
       )}

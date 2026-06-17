@@ -12,6 +12,8 @@ const PORT = 3000;
 const groupsStore = new Map<string, Group>();
 // Maps 6-digit active unlocked group IDs to their current unique session ID
 const idToSessionIdMap: { [groupId: string]: string } = {};
+// Tracking currently typing users per group session
+const typingUsersStore = new Map<string, { [userId: string]: number }>();
 
 // Clean up stale sessions or inactive calls
 setInterval(() => {
@@ -171,6 +173,16 @@ app.get("/api/group/state/:groupSessionId", (req, res) => {
     const member = group.members[String(userId)];
     if (member) {
       member.lastActive = Date.now();
+      
+      // Mark all messages as seen by this participant
+      group.messages.forEach((msg) => {
+        if (!msg.seenBy) {
+          msg.seenBy = [];
+        }
+        if (!msg.seenBy.includes(String(userId))) {
+          msg.seenBy.push(String(userId));
+        }
+      });
     } else {
       // User is not a registered member of this group (e.g. been booted or group locked)
       return res.json({ group: null, evicted: true });
@@ -188,12 +200,26 @@ app.get("/api/group/state/:groupSessionId", (req, res) => {
     wifis: group.wifis,
   };
 
-  res.json({ group: cleanGroupObj });
+  // Compile active group typing indicators
+  const groupTypers = typingUsersStore.get(groupSessionId) || {};
+  const activeTypingUsers: { id: string; name: string }[] = [];
+  const limitTime = Date.now() - 4000; // 4 seconds typing timeout
+
+  Object.entries(groupTypers).forEach(([typerId, typingTime]) => {
+    if (typerId !== String(userId) && typingTime > limitTime) {
+      const activeMember = group.members[typerId];
+      if (activeMember) {
+        activeTypingUsers.push({ id: typerId, name: activeMember.name });
+      }
+    }
+  });
+
+  res.json({ group: cleanGroupObj, activeTypingUsers });
 });
 
 // Send Chat Message
 app.post("/api/group/message", (req, res) => {
-  const { groupSessionId, senderId, text, isEmojiSticker } = req.body;
+  const { groupSessionId, senderId, text, isEmojiSticker, replyTo } = req.body;
 
   const group = groupsStore.get(groupSessionId);
   if (!group) {
@@ -212,10 +238,131 @@ app.post("/api/group/message", (req, res) => {
     text,
     timestamp: Date.now(),
     isEmojiSticker: !!isEmojiSticker,
+    seenBy: [senderId],
+    reactions: {},
+    replyTo: replyTo || undefined,
   };
 
   group.messages.push(newMessage);
   res.json({ success: true, message: newMessage });
+});
+
+// Register/Update User Typing Pulse
+app.post("/api/group/typing", (req, res) => {
+  const { groupSessionId, userId } = req.body;
+  if (!groupSessionId || !userId) {
+    return res.status(400).json({ error: "Missing session or user key." });
+  }
+
+  if (!typingUsersStore.has(groupSessionId)) {
+    typingUsersStore.set(groupSessionId, {});
+  }
+  const typers = typingUsersStore.get(groupSessionId)!;
+  typers[userId] = Date.now();
+
+  res.json({ success: true });
+});
+
+// Permanently Delete Chat Message (Sender, Admin or Creator)
+app.post("/api/group/message/delete", (req, res) => {
+  const { groupSessionId, messageId, userId } = req.body;
+
+  const group = groupsStore.get(groupSessionId);
+  if (!group) {
+    return res.status(404).json({ error: "Group not found." });
+  }
+
+  const messageIndex = group.messages.findIndex((m) => m.id === messageId);
+  if (messageIndex === -1) {
+    return res.status(404).json({ error: "Message not found." });
+  }
+
+  const msg = group.messages[messageIndex];
+  const actor = group.members[userId];
+  const isSender = msg.senderId === userId;
+  const isAdmin = actor?.isAdmin || group.creatorId === userId;
+
+  if (!isSender && !isAdmin) {
+    return res.status(403).json({ error: "You are not authorized to delete this message." });
+  }
+
+  // Remove the message permanently
+  group.messages.splice(messageIndex, 1);
+  res.json({ success: true });
+});
+
+// Edit Existing Message
+app.post("/api/group/message/edit", (req, res) => {
+  const { groupSessionId, messageId, userId, newText } = req.body;
+
+  const group = groupsStore.get(groupSessionId);
+  if (!group) {
+    return res.status(404).json({ error: "Group not found." });
+  }
+
+  const msg = group.messages.find((m) => m.id === messageId);
+  if (!msg) {
+    return res.status(404).json({ error: "Message not found." });
+  }
+
+  if (msg.senderId !== userId) {
+    return res.status(403).json({ error: "Only the sender of the message is authorized to edit it." });
+  }
+
+  msg.text = newText;
+  msg.editedAt = Date.now();
+  res.json({ success: true, message: msg });
+});
+
+// Toggle Emoji Reaction on Message
+app.post("/api/group/message/react", (req, res) => {
+  const { groupSessionId, messageId, userId, emoji } = req.body;
+
+  const group = groupsStore.get(groupSessionId);
+  if (!group) {
+    return res.status(404).json({ error: "Group not found." });
+  }
+
+  const msg = group.messages.find((m) => m.id === messageId);
+  if (!msg) {
+    return res.status(404).json({ error: "Message not found." });
+  }
+
+  if (!msg.reactions) {
+    msg.reactions = {};
+  }
+
+  const currentReactors = msg.reactions[emoji] || [];
+  if (currentReactors.includes(userId)) {
+    // Remove the user's reaction
+    msg.reactions[emoji] = currentReactors.filter((id) => id !== userId);
+    if (msg.reactions[emoji].length === 0) {
+      delete msg.reactions[emoji];
+    }
+  } else {
+    // Add the user's reaction
+    msg.reactions[emoji] = [...currentReactors, userId];
+  }
+
+  res.json({ success: true, message: msg });
+});
+
+// Broadcast Emoji Tap / Motion Trigger
+app.post("/api/group/message/tap", (req, res) => {
+  const { groupSessionId, messageId } = req.body;
+
+  const group = groupsStore.get(groupSessionId);
+  if (!group) {
+    return res.status(404).json({ error: "Group not found." });
+  }
+
+  const msg = group.messages.find((m) => m.id === messageId);
+  if (!msg) {
+    return res.status(404).json({ error: "Message not found." });
+  }
+
+  msg.lastTappedAt = Date.now();
+  res.json({ success: true, message: msg });
 });
 
 // Promote member to Admin
@@ -324,8 +471,12 @@ app.post("/api/group/delete", (req, res) => {
     return res.status(404).json({ error: "Group session not found." });
   }
 
-  if (group.creatorId !== actorId) {
-    return res.status(403).json({ error: "Only the group creator can delete this group." });
+  const actor = group.members[actorId];
+  const isCreatorNode = group.creatorId === actorId;
+  const isCurrentlyAdmin = actor && (actor.isAdmin || isCreatorNode);
+
+  if (!isCurrentlyAdmin) {
+    return res.status(403).json({ error: "Only the group creator and group admins can delete this group." });
   }
 
   // Clear mappings
@@ -521,6 +672,42 @@ app.post("/api/group/call/cleanup", (req, res) => {
   }
 
   group.call = null; // Instant completely deleted from server memory
+  res.json({ success: true });
+});
+
+// Real-time WebRTC Signaling endpoints for multi-user audio/video feed coordination
+interface WebRtcSignal {
+  from: string;
+  type: string;
+  payload: any;
+}
+const pendingSignals = new Map<string, WebRtcSignal[]>();
+
+app.post("/api/group/call/signal", (req, res) => {
+  const { from, to, type, payload } = req.body;
+  if (!to) {
+    return res.status(400).json({ error: "Missing recipient 'to'" });
+  }
+  if (!pendingSignals.has(to)) {
+    pendingSignals.set(to, []);
+  }
+  pendingSignals.get(to)!.push({ from, type, payload });
+  res.json({ success: true });
+});
+
+app.get("/api/group/call/signals/:userId", (req, res) => {
+  const { userId } = req.params;
+  const signals = pendingSignals.get(userId) || [];
+  pendingSignals.set(userId, []); // Clear after delivering to prevent infinite accumulation
+  res.json({ success: true, signals });
+});
+
+// Clear user signals when call ends or on exit/cleanup
+app.post("/api/group/call/signal/clear", (req, res) => {
+  const { userId } = req.body;
+  if (userId) {
+    pendingSignals.delete(userId);
+  }
   res.json({ success: true });
 });
 

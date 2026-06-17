@@ -17,6 +17,11 @@ export interface Message {
   text: string;
   timestamp: number;
   isEmojiSticker?: boolean; // If true, rendering a blended emoji composite
+  seenBy?: string[]; // IDs of friends in group who saw this sms
+  reactions?: { [emoji: string]: string[] }; // Map of emoji -> list of senderIds who reacted
+  replyTo?: { id: string; senderName: string; text: string; isEmojiSticker?: boolean }; // Reference to parent message being replied to
+  editedAt?: number; // Timestamp when message was edited
+  lastTappedAt?: number; // Timestamp when single emoji message was tapped (triggers interactive sync)
 }
 
 export interface CallParticipantState {
