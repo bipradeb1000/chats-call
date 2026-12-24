@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface OncomingAutomobileAnimatedEmojiProps {
@@ -27,13 +28,8 @@ export const OncomingAutomobileAnimatedEmoji: React.FC<OncomingAutomobileAnimate
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Dual harmonic car horn (420Hz & 510Hz - European/American standard vehicle horn)
@@ -65,7 +61,6 @@ export const OncomingAutomobileAnimatedEmoji: React.FC<OncomingAutomobileAnimate
           horn1.stop();
           horn2.stop();
           hornGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -76,6 +71,7 @@ export const OncomingAutomobileAnimatedEmoji: React.FC<OncomingAutomobileAnimate
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (lightTimeoutRef.current) clearTimeout(lightTimeoutRef.current);
     if (soundTimeoutRef.current) clearTimeout(soundTimeoutRef.current);

@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface TrolleybusSideAnimatedEmojiProps {
   tapTrigger: number;
@@ -32,10 +35,10 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
   useEffect(() => {
     updateWirePosition();
     window.addEventListener("resize", updateWirePosition);
-    window.addEventListener("scroll", updateWirePosition);
+    window.addEventListener("scroll", updateWirePosition, true);
     return () => {
       window.removeEventListener("resize", updateWirePosition);
-      window.removeEventListener("scroll", updateWirePosition);
+      window.removeEventListener("scroll", updateWirePosition, true);
     };
   }, []);
 
@@ -46,13 +49,8 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. ELECTRIC TRACTION MOTOR & AIR COMPRESSOR STARTUP HUM
@@ -170,7 +168,6 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
           motorGain.disconnect();
           inverterGain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -181,6 +178,7 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -213,19 +211,21 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
       {/* ========================================================================= */}
       {/* OVERHEAD ELECTRIC WIRE ROPE SPANNING RIGHT TO LEFT ACROSS FULL SCREEN     */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && wireY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-30 overflow-hidden"
-            style={{
-              top: `${wireY - 14}px`,
-              height: "36px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && wireY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${wireY - 14}px`,
+                  height: "36px",
+                }}
+              >
             {/* Right-to-left wire drawing motion */}
             <motion.div
               initial={{ scaleX: 0, originX: 1 }}
@@ -266,7 +266,9 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* TROLLEYBUS VEHICLE (SIDE VIEW FACING LEFT, WITH DUAL ROOF TROLLEY POLES)  */}
@@ -282,7 +284,7 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚎 Tap to deploy electric overhead wire, power up trolleybus, drive right to left, and brake with tire dust"
       >
-        <div className="relative w-48 h-30 sm:w-56 sm:h-34 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-48 h-30 sm:w-56 sm:h-34 flex items-center justify-center overflow-visible">
           <motion.div
             key={`trolleybus-run-${tapTrigger}`}
             animate={
@@ -291,8 +293,9 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
                     x: ["0vw", "1vw", "-28vw", "-120vw", "120vw", "28vw", "0vw", "-1.5vw", "0vw"],
                     y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                     rotate: [0, 0.4, -1.2, -1.2, -1.2, -1.2, 1.8, -0.8, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -300,6 +303,7 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
                     duration: 5.5,
                     times: [0, 0.05, 0.25, 0.44, 0.46, 0.68, 0.81, 0.89, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 5.5, times: [0, 0.438, 0.44, 0.46, 0.462, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -656,7 +660,7 @@ export const TrolleybusSideAnimatedEmoji: React.FC<TrolleybusSideAnimatedEmojiPr
               </div>
             )}
           </AnimatePresence>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface MotorBoatAnimatedEmojiProps {
   tapTrigger: number;
@@ -24,13 +27,8 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. TWIN INBOARD MARINE TURBODIESEL ENGINE THROB (Low frequency rhythmic hum)
@@ -110,7 +108,6 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
           waterSource.stop();
           dieselGain.disconnect();
           waterGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -121,6 +118,7 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -152,9 +150,11 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
       {/* ===================================================================== */}
       {/* FULL-WIDTH OCEAN CURRENTS & ROLLING SEA WATER (RIGHT TO LEFT)         */}
       {/* ===================================================================== */}
-      <AnimatePresence>
-        {isActive && (
-          <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-10 overflow-hidden">
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-30 overflow-hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -220,12 +220,14 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ===================================================================== */}
       {/* MOTOR BOAT / LUXURY MOTOR YACHT MOTION ACROSS SCREEN                  */}
       {/* ===================================================================== */}
-        <div className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
           <motion.div
             key={`motorboat-motion-${tapTrigger}`}
             animate={
@@ -262,8 +264,9 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
                       0,   // Level floating at rest
                     ],
                     scale: [1, 1.15, 1.22, 1.22, 1.22, 1.2, 1.06, 1],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: "0px", rotate: 0, scale: 1 }
+                : { x: "0vw", y: "0px", rotate: 0, scale: 1, opacity: 1 }
             }
             transition={
               isActive
@@ -271,6 +274,7 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
                     duration: 8.0,
                     times: [0, 0.18, 0.38, 0.48, 0.52, 0.72, 0.88, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 8.0, times: [0, 0.478, 0.48, 0.52, 0.522, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -488,7 +492,7 @@ export const MotorBoatAnimatedEmoji: React.FC<MotorBoatAnimatedEmojiProps> = ({
               <ellipse cx="28" cy="98" rx="8" ry="3" fill="#38bdf8" opacity="0.75" filter="blur(2px)" />
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </div>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface StationAnimatedEmojiProps {
@@ -27,13 +28,8 @@ export const StationAnimatedEmoji: React.FC<StationAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. Classic Railway Station Departure Melody Chime (C5 -> E5 -> G5 -> C6)
@@ -103,7 +99,6 @@ export const StationAnimatedEmoji: React.FC<StationAnimatedEmojiProps> = ({
           h2.stop();
           h3.stop();
           hornGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -116,12 +111,8 @@ export const StationAnimatedEmoji: React.FC<StationAnimatedEmojiProps> = ({
   // Subtle rail vehicle engine start hum and traction motor power-up
   const playEngineStartHum = () => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Low frequency diesel / electric locomotive idle rumble
@@ -162,6 +153,7 @@ export const StationAnimatedEmoji: React.FC<StationAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (soundTimeoutRef.current) clearTimeout(soundTimeoutRef.current);
 

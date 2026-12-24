@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface RailwayCarSideAnimatedEmojiProps {
   tapTrigger: number;
@@ -30,10 +33,10 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
   useEffect(() => {
     updateGeometry();
     window.addEventListener("resize", updateGeometry);
-    window.addEventListener("scroll", updateGeometry);
+    window.addEventListener("scroll", updateGeometry, true);
     return () => {
       window.removeEventListener("resize", updateGeometry);
-      window.removeEventListener("scroll", updateGeometry);
+      window.removeEventListener("scroll", updateGeometry, true);
     };
   }, []);
 
@@ -46,13 +49,8 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. DIESEL / ELECTRIC LOCOMOTIVE ENGINE SOUND (Deep throttle rumble & turbo hum)
@@ -172,7 +170,6 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
         try {
           engineOsc1.stop();
           engineOsc2.stop();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -183,6 +180,7 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     updateGeometry();
@@ -207,19 +205,21 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
       {/* ========================================================================= */}
       {/* GROUND TRAIN LINE / RAILWAY TRACKS (RIGHT TO LEFT END TO END OF SCREEN)   */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && railY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-20 overflow-hidden"
-            style={{
-              top: `${railY - 8}px`,
-              height: "22px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && railY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${railY - 8}px`,
+                  height: "22px",
+                }}
+              >
             <motion.div
               initial={{ scaleX: 0, originX: 0 }}
               animate={{ scaleX: 1 }}
@@ -246,7 +246,9 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* 4-UNIT INDIAN TRAIN CONSIST:                                              */}
@@ -263,7 +265,7 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚃 Indian Train Consist: Indian Locomotive Engine on right, 3 passenger bogies on left, full train line, natural head/middle/back lights, left-to-right journey"
       >
-        <div className="relative w-84 h-30 sm:w-[420px] sm:h-36 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-84 h-30 sm:w-[420px] sm:h-36 flex items-center justify-center overflow-visible">
           <motion.div
             key={`indian-train-run-${tapTrigger}`}
             animate={
@@ -272,8 +274,9 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
                     x: ["0vw", "-0.5vw", "28vw", "130vw", "-130vw", "-28vw", "0vw"],
                     y: [0, 0.4, -0.4, 0, 0, -0.4, 0],
                     rotate: [0, -0.2, 0.3, 0.3, 0.3, 0.3, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -281,6 +284,7 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
                     duration: 5.6,
                     times: [0, 0.06, 0.26, 0.46, 0.48, 0.74, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 5.6, times: [0, 0.458, 0.46, 0.48, 0.482, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -697,7 +701,7 @@ export const RailwayCarSideAnimatedEmoji: React.FC<RailwayCarSideAnimatedEmojiPr
               ))}
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

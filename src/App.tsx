@@ -11,36 +11,11 @@ import { motion, AnimatePresence } from "motion/react";
 import EmojiSelector, { EMOJI_CATEGORIES } from "./components/EmojiSelector.jsx";
 import CallScreen from "./components/CallScreen.jsx";
 import TelegramAnimatedEmoji, { isSingleEmoji } from "./components/TelegramAnimatedEmoji.tsx";
+import { getPureEmojiCount } from "./utils/emoji";
 import DrawingReplayCanvas from "./components/DrawingReplayCanvas.js";
 import { DrawingStroke, DrawingCanvasRef, DrawingCanvasState, TOOLS, PEN_TOOLS, SHAPE_TOOLS, PRESET_COLORS, isShapeTool } from "./components/DrawingCanvas.js";
 import { DrawingToolIcon, StandingPenGraphic } from "./components/DrawingToolIcons.tsx";
 import { Group, Member, Message, CallState, WifiInfo } from "./types.js";
-
-function getPureEmojiCount(str: string): number {
-  const trimmed = str.trim();
-  if (!trimmed) return 0;
-
-  let segments: string[] = [];
-  try {
-    const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
-    segments = Array.from(segmenter.segment(trimmed)).map((s) => s.segment);
-  } catch {
-    segments = Array.from(trimmed);
-  }
-
-  if (segments.length < 1 || segments.length > 6) return 0;
-
-  for (const char of segments) {
-    const isPlainText = /^[a-zA-Z0-9\s,.!?;:'"()#\-+*=<>_@$%^&~`[\]{}|\\/]+$/.test(char);
-    if (isPlainText) return 0;
-
-    const isSymbolOrEmoji = /[\uD800-\uDFFF\u2600-\u27BF\u1F300-\u1F9FF\u1F000-\u1F0FF\u1F100-\u1F1FF\u1F200-\u1F2FF\u200D\uFE0F]/u.test(char);
-    const isEmoji = isSymbolOrEmoji || char.charCodeAt(0) > 127;
-    if (!isEmoji) return 0;
-  }
-
-  return segments.length;
-}
 
 interface DeviceProfile {
   deviceName: string;
@@ -362,6 +337,8 @@ export default function App() {
   const [mentionCursorIndex, setMentionCursorIndex] = useState<number>(-1);
 
   const processedMessageIdsRef = useRef<Set<string>>(new Set());
+  const hasCompletedInitialSyncRef = useRef<boolean>(false);
+  const freshAnimatedMsgIdsRef = useRef<Set<string>>(new Set());
 
   const [chromeNotificationPermission, setChromeNotificationPermission] = useState<string>(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
@@ -386,6 +363,8 @@ export default function App() {
 
   useEffect(() => {
     processedMessageIdsRef.current.clear();
+    hasCompletedInitialSyncRef.current = false;
+    freshAnimatedMsgIdsRef.current.clear();
   }, [groupSessionId]);
 
   const requestChromeNotificationPermission = () => {
@@ -587,6 +566,7 @@ export default function App() {
 
   // Swipe reply & Long press gesture tracks
   const touchStartX = useRef<number>(0);
+  const pointerCapturedRef = useRef<boolean>(false);
   const [draggedMsgId, setDraggedMsgId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<number>(0);
   const longPressTimer = useRef<any | null>(null);
@@ -1088,11 +1068,14 @@ export default function App() {
 
             // Dispatch event for new messages during active syncs
             if (updatedGroup.messages) {
-              const isFirstSync = processedMessageIdsRef.current.size === 0;
+              const isFirstSync = !hasCompletedInitialSyncRef.current;
               updatedGroup.messages.forEach((msg) => {
                 if (!processedMessageIdsRef.current.has(msg.id)) {
                   processedMessageIdsRef.current.add(msg.id);
                   if (!isFirstSync) {
+                    if (isSingleEmoji(msg.text)) {
+                      freshAnimatedMsgIdsRef.current.add(msg.id);
+                    }
                     window.dispatchEvent(new CustomEvent("new-incoming-message", { detail: msg }));
                     if (msg.senderId !== userId) {
                       playIncomingMessageSound();
@@ -1114,6 +1097,7 @@ export default function App() {
                   }
                 }
               });
+              hasCompletedInitialSyncRef.current = true;
             }
 
             setGroupState(updatedGroup);
@@ -2349,13 +2333,12 @@ export default function App() {
                     onPointerDown={(e) => {
                       if (isSystem) return;
                       touchStartX.current = e.clientX;
+                      pointerCapturedRef.current = false;
                       setDraggedMsgId(msg.id);
                       setDragOffset(0);
 
-                      // Capture pointer to allow sliding securely on mobile
-                      e.currentTarget.setPointerCapture(e.pointerId);
-
-                      // Setup long press timer
+                      // Setup long press timer (defer pointer capture until an actual horizontal swipe
+                      // so quick taps on interactive single emojis never get hijacked)
                       if (longPressTimer.current) {
                         clearTimeout(longPressTimer.current);
                       }
@@ -2376,6 +2359,12 @@ export default function App() {
                           clearTimeout(longPressTimer.current);
                           longPressTimer.current = null;
                         }
+                        if (!pointerCapturedRef.current && deltaX < -10) {
+                          try {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            pointerCapturedRef.current = true;
+                          } catch {}
+                        }
                       }
                       // sliding from right to left (deltaX is negative)
                       if (deltaX < 0) {
@@ -2388,7 +2377,12 @@ export default function App() {
                         longPressTimer.current = null;
                       }
                       if (draggedMsgId === msg.id) {
-                        e.currentTarget.releasePointerCapture(e.pointerId);
+                        if (pointerCapturedRef.current) {
+                          try {
+                            e.currentTarget.releasePointerCapture(e.pointerId);
+                          } catch {}
+                          pointerCapturedRef.current = false;
+                        }
                         if (dragOffset < -50) {
                           setReplyingMessage(msg);
                           if (navigator.vibrate) {
@@ -2404,6 +2398,7 @@ export default function App() {
                         clearTimeout(longPressTimer.current);
                         longPressTimer.current = null;
                       }
+                      pointerCapturedRef.current = false;
                       setDraggedMsgId(null);
                       setDragOffset(0);
                     }}
@@ -2631,10 +2626,27 @@ export default function App() {
                           messageId={msg.id}
                           groupSessionId={groupSessionId}
                           lastTappedAt={msg.lastTappedAt}
+                          lastTappedByClientId={msg.lastTappedByClientId}
+                          autoPlay={freshAnimatedMsgIdsRef.current.has(msg.id)}
                           members={groupState?.members}
                           currentUserId={userId}
                           groupStateServerTime={groupStateServerTime}
                           customNames={customNames}
+                          onMotionStateChange={(active) => {
+                            if (!active) {
+                              freshAnimatedMsgIdsRef.current.delete(msg.id);
+                            }
+                            setActivePlayingEmojis((prev) => {
+                              if (active) {
+                                if (prev[msg.id] === msg.text) return prev;
+                                return { ...prev, [msg.id]: msg.text };
+                              }
+                              if (!(msg.id in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[msg.id];
+                              return next;
+                            });
+                          }}
                           onOpenContext={() => openContextMessage(msg)}
                         />
                       ) : getPureEmojiCount(msg.text) >= 2 && getPureEmojiCount(msg.text) <= 6 ? (

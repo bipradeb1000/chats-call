@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion } from "motion/react";
 
 interface BulletTrainSideAnimatedEmojiProps {
@@ -25,13 +27,8 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. HIGH-SPEED ELECTRIC VVVF INVERTER TRACTION MOTOR (Signature Shinkansen sound)
@@ -165,7 +162,6 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
         try {
           vvvfOsc1.stop();
           vvvfOsc2.stop();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -176,6 +172,7 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -212,7 +209,7 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚅 Bullet Train: 5-Car Streamlined Shinkansen (Lead Cab + 3 Passenger Bogies + Rear Cab), Self-Contained Wheelsets, Natural Lights, Right-to-Left Loop"
       >
-        <div className="relative w-96 h-30 sm:w-[500px] sm:h-36 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-96 h-30 sm:w-[500px] sm:h-36 flex items-center justify-center overflow-visible">
           <motion.div
             key={`bullet-train-run-${tapTrigger}`}
             animate={
@@ -221,8 +218,9 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
                     x: ["0vw", "0.5vw", "-28vw", "-125vw", "125vw", "28vw", "0vw"],
                     y: [0, -0.4, 0.4, 0, 0, 0.4, 0],
                     rotate: [0, 0.2, -0.2, -0.2, -0.2, -0.2, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -230,6 +228,7 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
                     duration: 5.6,
                     times: [0, 0.06, 0.26, 0.46, 0.48, 0.74, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 5.6, times: [0, 0.458, 0.46, 0.48, 0.482, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -625,7 +624,7 @@ export const BulletTrainSideAnimatedEmoji: React.FC<BulletTrainSideAnimatedEmoji
               </g>
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

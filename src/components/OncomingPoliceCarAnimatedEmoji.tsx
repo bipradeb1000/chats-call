@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface OncomingPoliceCarAnimatedEmojiProps {
@@ -24,13 +25,8 @@ export const OncomingPoliceCarAnimatedEmoji: React.FC<OncomingPoliceCarAnimatedE
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. URGENT POLICE AIR HORN "PULL OVER" WARNING BLASTS (0.0s - 0.75s)
@@ -125,7 +121,6 @@ export const OncomingPoliceCarAnimatedEmoji: React.FC<OncomingPoliceCarAnimatedE
           engineOsc.stop();
           sirenGain.disconnect();
           engineGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -136,6 +131,7 @@ export const OncomingPoliceCarAnimatedEmoji: React.FC<OncomingPoliceCarAnimatedE
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);

@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface AirplaneAnimatedEmojiProps {
   tapTrigger: number;
@@ -25,13 +28,8 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. CABIN SEATBELT / FLIGHT ATTENDANT "DING-DONG" CHIME
@@ -160,7 +158,6 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
           turbineGain.disconnect();
           rumbleGain.disconnect();
           noiseGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -171,6 +168,7 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -198,35 +196,39 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="✈️ Airplane: Jet engines spool up, flies across whole screen randomly, exits top of screen, enters from bottom, and returns smoothly to origin"
     >
-      <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
-        {/* Contrail Clouds across whole screen during flight */}
-        <AnimatePresence>
-          {isActive && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 pointer-events-none z-10 overflow-hidden"
-            >
-              {[
-                { top: "30%", left: "20%", delay: 0.9 },
-                { top: "65%", left: "70%", delay: 2.0 },
-                { top: "22%", left: "80%", delay: 3.2 },
-                { top: "75%", left: "30%", delay: 4.8 },
-                { top: "45%", left: "15%", delay: 5.8 },
-              ].map((cloud, idx) => (
-                <motion.div
-                  key={`airplane-contrail-cloud-${idx}`}
-                  initial={{ scale: 0.2, opacity: 0 }}
-                  animate={{ scale: [0.2, 1.6, 2.2], opacity: [0, 0.7, 0] }}
-                  transition={{ duration: 1.6, delay: cloud.delay, ease: "easeOut" }}
-                  className="absolute w-12 h-6 rounded-full bg-white/40 blur-[3px] shadow-[0_0_16px_rgba(255,255,255,0.6)]"
-                  style={{ top: cloud.top, left: cloud.left }}
-                />
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 pointer-events-none z-40 overflow-hidden"
+              >
+                {[
+                  { top: "30%", left: "20%", delay: 0.9 },
+                  { top: "65%", left: "70%", delay: 2.0 },
+                  { top: "22%", left: "80%", delay: 3.2 },
+                  { top: "75%", left: "30%", delay: 4.8 },
+                  { top: "45%", left: "15%", delay: 5.8 },
+                ].map((cloud, idx) => (
+                  <motion.div
+                    key={`airplane-contrail-cloud-${idx}`}
+                    initial={{ scale: 0.2, opacity: 0 }}
+                    animate={{ scale: [0.2, 1.6, 2.2], opacity: [0, 0.7, 0] }}
+                    transition={{ duration: 1.6, delay: cloud.delay, ease: "easeOut" }}
+                    className="absolute w-12 h-6 rounded-full bg-white/40 blur-[3px] shadow-[0_0_16px_rgba(255,255,255,0.6)]"
+                    style={{ top: cloud.top, left: cloud.left }}
+                  />
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      <ActiveMotionPortal active={isActive} className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
 
         {/* The Animated Airplane */}
         <motion.div
@@ -276,8 +278,9 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
                     45,    // Settle back to natural 45 deg angle
                   ],
                   scale: [1, 1.15, 1.25, 1.1, 1.3, 1.35, 1.25, 1.05, 1],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: "0vh", rotate: 45, scale: 1 }
+              : { x: "0vw", y: "0vh", rotate: 45, scale: 1, opacity: 1 }
           }
           transition={
             isActive
@@ -285,6 +288,7 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
                   duration: 8.6,
                   times: [0, 0.08, 0.24, 0.44, 0.60, 0.72, 0.76, 0.90, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 8.6, times: [0, 0.718, 0.72, 0.76, 0.762, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -530,7 +534,7 @@ export const AirplaneAnimatedEmoji: React.FC<AirplaneAnimatedEmojiProps> = ({
             </g>
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </div>
   );
 };

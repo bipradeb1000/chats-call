@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface HelicopterAnimatedEmojiProps {
   tapTrigger: number;
@@ -31,10 +34,10 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
   useEffect(() => {
     updatePosition();
     window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     return () => {
       window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
     };
   }, []);
 
@@ -46,13 +49,8 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. TWIN-TURBOSHAFT ENGINE STARTER IGNITION WHINE
@@ -158,7 +156,6 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
           starterGain.disconnect();
           chopperGain.disconnect();
           washGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -169,6 +166,7 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     updatePosition();
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
@@ -202,9 +200,11 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
       {/* ===================================================================== */}
       {/* FLYING DUST PARTICLES & GROUND DOWNWASH CLOUDS (TAKEOFF & LANDING)    */}
       {/* ===================================================================== */}
-      <AnimatePresence>
-        {isActive && dustOrigin && (
-          <div className="fixed inset-0 pointer-events-none z-20 overflow-visible">
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && dustOrigin && (
+              <div className="fixed inset-0 pointer-events-none z-40 overflow-visible">
             {/* 1. TAKEOFF FLYING DUST (0.2s - 2.5s) - Swirling left & right from rotor downwash */}
             {Array.from({ length: 20 }).map((_, i) => {
               const isLeft = i % 2 === 0;
@@ -284,12 +284,14 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
             })}
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ===================================================================== */}
       {/* ADVANCED ARMED CHOPPER FLIGHT MOTION: TAKEOFF, TOP OF SCREEN, LANDING */}
       {/* ===================================================================== */}
-      <div className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
         <motion.div
           key={`chopper-flight-${tapTrigger}`}
           animate={
@@ -812,7 +814,7 @@ export const HelicopterAnimatedEmoji: React.FC<HelicopterAnimatedEmojiProps> = (
             </g>
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </div>
   );
 };

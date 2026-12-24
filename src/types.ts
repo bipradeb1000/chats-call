@@ -34,6 +34,7 @@ export interface Message {
   replyTo?: { id: string; senderName: string; text: string; isEmojiSticker?: boolean }; // Reference to parent message being replied to
   editedAt?: number; // Timestamp when message was edited
   lastTappedAt?: number; // Timestamp when single emoji message was tapped (triggers interactive sync)
+  lastTappedByClientId?: string; // Client tab ID that originated the last tap (prevents double-trigger)
 }
 
 export interface CallParticipantState {

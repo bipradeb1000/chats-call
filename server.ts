@@ -455,7 +455,7 @@ app.post("/api/group/message/react", (req, res) => {
 
 // Broadcast Emoji Tap / Motion Trigger
 app.post("/api/group/message/tap", (req, res) => {
-  const { groupSessionId, messageId } = req.body;
+  const { groupSessionId, messageId, clientId } = req.body;
 
   const group = groupsStore.get(groupSessionId);
   if (!group) {
@@ -468,6 +468,9 @@ app.post("/api/group/message/tap", (req, res) => {
   }
 
   msg.lastTappedAt = Date.now();
+  if (typeof clientId === "string" && clientId.length > 0) {
+    msg.lastTappedByClientId = clientId;
+  }
   res.json({ success: true, message: msg });
 });
 

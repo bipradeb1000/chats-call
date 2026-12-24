@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface OncomingTaxiAnimatedEmojiProps {
@@ -27,13 +28,8 @@ export const OncomingTaxiAnimatedEmoji: React.FC<OncomingTaxiAnimatedEmojiProps>
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Classic vibrant NYC Taxi Cab double-tap horn honk (440Hz & 550Hz)
@@ -67,7 +63,6 @@ export const OncomingTaxiAnimatedEmoji: React.FC<OncomingTaxiAnimatedEmojiProps>
 
       activeAudioCleanupRef.current = () => {
         try {
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -78,6 +73,7 @@ export const OncomingTaxiAnimatedEmoji: React.FC<OncomingTaxiAnimatedEmojiProps>
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (lightTimeoutRef.current) clearTimeout(lightTimeoutRef.current);
     if (soundTimeoutRef.current) clearTimeout(soundTimeoutRef.current);

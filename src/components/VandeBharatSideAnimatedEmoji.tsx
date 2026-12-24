@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion } from "motion/react";
 
 interface VandeBharatSideAnimatedEmojiProps {
@@ -24,13 +26,8 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. "CHHUK CHHUK" RHYTHMIC TRAIN MOTION SOUND
@@ -158,7 +155,6 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
         try {
           motorOsc1.stop();
           motorOsc2.stop();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -169,6 +165,7 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -198,7 +195,7 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚄 Indian Vande Bharat Express Super Train: Aerodynamic Front Engine, 3 Passenger Bogies & Rear Engine, Natural Lights, Chhuk-Chhuk Sound, Right-to-Left Journey"
     >
-      <div className="relative w-92 h-28 sm:w-[460px] sm:h-32 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-92 h-28 sm:w-[460px] sm:h-32 flex items-center justify-center overflow-visible">
         <motion.div
           key={`vande-bharat-run-${tapTrigger}`}
           animate={
@@ -207,8 +204,9 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
                   x: ["0vw", "0.5vw", "-28vw", "-125vw", "125vw", "28vw", "0vw"],
                   y: [0, -0.5, 0.5, 0, 0, 0.5, 0],
                   rotate: [0, 0.2, -0.2, -0.2, -0.2, -0.2, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -216,6 +214,7 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
                   duration: 5.6,
                   times: [0, 0.06, 0.26, 0.46, 0.48, 0.74, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 5.6, times: [0, 0.458, 0.46, 0.48, 0.482, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -611,7 +610,7 @@ export const VandeBharatSideAnimatedEmoji: React.FC<VandeBharatSideAnimatedEmoji
             </g>
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

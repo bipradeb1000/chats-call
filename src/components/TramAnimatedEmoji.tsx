@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface TramAnimatedEmojiProps {
@@ -27,13 +28,8 @@ export const TramAnimatedEmoji: React.FC<TramAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Realistic metallic tram bell strike (crisp resonant harmonics at 1760Hz [A6] with overtone at 3520Hz)
@@ -68,7 +64,6 @@ export const TramAnimatedEmoji: React.FC<TramAnimatedEmojiProps> = ({
 
       activeAudioCleanupRef.current = () => {
         try {
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -81,12 +76,8 @@ export const TramAnimatedEmoji: React.FC<TramAnimatedEmojiProps> = ({
   // Play electric tram traction motor hum
   const playTramEngineHum = () => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       const osc = ctx.createOscillator();
@@ -107,6 +98,7 @@ export const TramAnimatedEmoji: React.FC<TramAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (soundTimeoutRef.current) clearTimeout(soundTimeoutRef.current);
 

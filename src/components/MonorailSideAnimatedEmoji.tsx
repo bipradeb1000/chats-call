@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface MonorailSideAnimatedEmojiProps {
   tapTrigger: number;
@@ -30,10 +33,10 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
   useEffect(() => {
     updateGeometry();
     window.addEventListener("resize", updateGeometry);
-    window.addEventListener("scroll", updateGeometry);
+    window.addEventListener("scroll", updateGeometry, true);
     return () => {
       window.removeEventListener("resize", updateGeometry);
-      window.removeEventListener("scroll", updateGeometry);
+      window.removeEventListener("scroll", updateGeometry, true);
     };
   }, []);
 
@@ -46,13 +49,8 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. SLEEK LINEAR INDUCTION / MAGNETIC LEVITATION ENGINE HUM (Smooth futuristic electromagnetic sound)
@@ -183,7 +181,6 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
         try {
           engineOsc1.stop();
           engineOsc2.stop();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -194,6 +191,7 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     updateGeometry();
@@ -218,19 +216,21 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
       {/* ========================================================================= */}
       {/* ELEVATED MAGNETIC MONORAIL TRACK BEAM (RIGHT TO LEFT END TO END)          */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && trackY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-20 overflow-hidden"
-            style={{
-              top: `${trackY - 14}px`,
-              height: "44px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && trackY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${trackY - 14}px`,
+                  height: "44px",
+                }}
+              >
             <motion.div
               initial={{ scaleX: 0, originX: 1 }}
               animate={{ scaleX: 1 }}
@@ -275,7 +275,9 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* MONORAIL TRAIN CONSIST ('🚝' EMOJI STYLE STREAMLINED STRADDLE TRAIN)       */}
@@ -292,7 +294,7 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚝 Monorail: 5-Car Articulated Super Monorail (Front Cab + 3 Passenger Bogies + Rear Cab), Elevated Magnetic Beam, Natural Lights, Smooth Electromagnetic Sound"
       >
-        <div className="relative w-96 h-30 sm:w-[500px] sm:h-36 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-96 h-30 sm:w-[500px] sm:h-36 flex items-center justify-center overflow-visible">
           <motion.div
             key={`monorail-train-run-${tapTrigger}`}
             animate={
@@ -301,8 +303,9 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
                     x: ["0vw", "0.5vw", "-28vw", "-125vw", "125vw", "28vw", "0vw"],
                     y: [0, -0.4, 0.4, 0, 0, 0.4, 0],
                     rotate: [0, 0.2, -0.3, -0.3, -0.3, -0.3, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -310,6 +313,7 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
                     duration: 5.6,
                     times: [0, 0.06, 0.26, 0.46, 0.48, 0.74, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 5.6, times: [0, 0.458, 0.46, 0.48, 0.482, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -722,7 +726,7 @@ export const MonorailSideAnimatedEmoji: React.FC<MonorailSideAnimatedEmojiProps>
               </g>
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

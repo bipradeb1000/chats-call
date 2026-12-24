@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion, AnimatePresence } from "motion/react";
 
 interface PoliceCarSideAnimatedEmojiProps {
@@ -26,13 +28,8 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. ENGINE IGNITION & REV ACCELERATION (0.0s - 1.2s)
@@ -130,7 +127,6 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
           engineGain.disconnect();
           sirenGain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -141,6 +137,7 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -180,7 +177,7 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚓 Tap to trigger police cruiser speed run, rotating wheels, red-blue strobes, and braking dust"
     >
-      <div className="relative w-44 h-28 sm:w-52 sm:h-32 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-44 h-28 sm:w-52 sm:h-32 flex items-center justify-center overflow-visible">
         
         {/* ========================================================================= */}
         {/* POLICE CAR VEHICLE BODY CONTAINER (Crosses screen right-to-left)           */}
@@ -198,8 +195,9 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
                   x: ["0vw", "1vw", "-25vw", "-120vw", "120vw", "25vw", "0vw", "-1.5vw", "0vw"],
                   y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                   rotate: [0, 1, -2, -2, -2, -2, 3, -1, 0], // Dips nose forward during hard braking (3.4s)
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -207,6 +205,7 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
                   duration: 4.4,
                   times: [0, 0.06, 0.22, 0.42, 0.44, 0.65, 0.78, 0.86, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 4.4, times: [0, 0.418, 0.42, 0.44, 0.442, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -596,7 +595,7 @@ export const PoliceCarSideAnimatedEmoji: React.FC<PoliceCarSideAnimatedEmojiProp
             )}
           </AnimatePresence>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
 import ReactDOM from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 
 interface EmergencyBeaconAnimatedEmojiProps {
   tapTrigger: number;
@@ -26,13 +28,8 @@ export const EmergencyBeaconAnimatedEmoji: React.FC<EmergencyBeaconAnimatedEmoji
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Rotating Emergency Siren Modulator (Wail: 780Hz -> 1450Hz -> 780Hz repeating)
@@ -66,7 +63,6 @@ export const EmergencyBeaconAnimatedEmoji: React.FC<EmergencyBeaconAnimatedEmoji
           sirenOsc.stop();
           sirenOsc.disconnect();
           sirenGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -77,6 +73,7 @@ export const EmergencyBeaconAnimatedEmoji: React.FC<EmergencyBeaconAnimatedEmoji
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);

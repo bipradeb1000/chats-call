@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion, AnimatePresence } from "motion/react";
 
 interface RacingCarSideAnimatedEmojiProps {
@@ -25,13 +27,8 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. HIGH-REV V10 RACING ENGINE ACCELERATION & SCREAM
@@ -113,7 +110,6 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
           whiteNoise.stop();
           f1Gain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -124,6 +120,7 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -161,7 +158,7 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🏎 Tap to scream across the screen with nitro booster flames & tire smoke"
     >
-      <div className="relative w-44 h-24 sm:w-52 sm:h-28 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-44 h-24 sm:w-52 sm:h-28 flex items-center justify-center overflow-visible">
         <motion.div
           key={`racing-run-${tapTrigger}`}
           animate={
@@ -170,8 +167,9 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
                   x: ["0vw", "2vw", "-35vw", "-130vw", "130vw", "35vw", "0vw", "-2vw", "0vw"],
                   y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                   rotate: [0, 1.5, -2, -2, -2, -2, 3, -1, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -179,6 +177,7 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
                   duration: 5.2,
                   times: [0, 0.04, 0.22, 0.42, 0.44, 0.65, 0.8, 0.88, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 5.2, times: [0, 0.418, 0.42, 0.44, 0.442, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -418,7 +417,7 @@ export const RacingCarSideAnimatedEmoji: React.FC<RacingCarSideAnimatedEmojiProp
             </div>
           )}
         </AnimatePresence>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

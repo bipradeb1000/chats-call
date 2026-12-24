@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface MetroAnimatedEmojiProps {
@@ -27,13 +28,8 @@ export const MetroAnimatedEmoji: React.FC<MetroAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Classic harmonic dual-tone Metro transit chime (523.25Hz [C5] -> 659.25Hz [E5])
@@ -88,7 +84,6 @@ export const MetroAnimatedEmoji: React.FC<MetroAnimatedEmojiProps> = ({
 
       activeAudioCleanupRef.current = () => {
         try {
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -101,12 +96,8 @@ export const MetroAnimatedEmoji: React.FC<MetroAnimatedEmojiProps> = ({
   // Play VVVF electric metro motor whine startup
   const playMetroEngineWhine = () => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Modern VVVF inverter induction motor pitch stepping
@@ -130,6 +121,7 @@ export const MetroAnimatedEmoji: React.FC<MetroAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (soundTimeoutRef.current) clearTimeout(soundTimeoutRef.current);
 

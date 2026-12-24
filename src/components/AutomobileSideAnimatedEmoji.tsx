@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion, AnimatePresence } from "motion/react";
 
 interface AutomobileSideAnimatedEmojiProps {
@@ -25,13 +27,8 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. CAR ENGINE START + SMOOTH RUNNING ENGINE HUM
@@ -126,7 +123,6 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
           whiteNoise.stop();
           starterGain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -137,6 +133,7 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -174,7 +171,7 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚗 Tap to start Audi engine, ignite Matrix LED headlights, drive right to left, and brake with tire dust"
     >
-      <div className="relative w-40 h-24 sm:w-48 sm:h-28 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-40 h-24 sm:w-48 sm:h-28 flex items-center justify-center overflow-visible">
         <motion.div
           key={`car-run-${tapTrigger}`}
           animate={
@@ -183,8 +180,9 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
                   x: ["0vw", "1vw", "-30vw", "-120vw", "120vw", "30vw", "0vw", "-1.5vw", "0vw"],
                   y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                   rotate: [0, 1, -1.5, -1.5, -1.5, -1.5, 2.5, -1, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -192,6 +190,7 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
                   duration: 5.4,
                   times: [0, 0.05, 0.25, 0.44, 0.46, 0.68, 0.81, 0.89, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 5.4, times: [0, 0.438, 0.44, 0.46, 0.462, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -537,7 +536,7 @@ export const AutomobileSideAnimatedEmoji: React.FC<AutomobileSideAnimatedEmojiPr
             </div>
           )}
         </AnimatePresence>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

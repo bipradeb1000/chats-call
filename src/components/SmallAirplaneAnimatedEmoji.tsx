@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface SmallAirplaneAnimatedEmojiProps {
   tapTrigger: number;
@@ -24,13 +27,8 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. HIGH-TECH AVIONICS STARTUP CHIME (Futuristic high-frequency tone)
@@ -161,7 +159,6 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
           fanGain.disconnect();
           coreGain.disconnect();
           airGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -172,6 +169,7 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -200,35 +198,39 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🛩 High-Tech Jet: Next-gen stealth jet goes left to right across screen, crosses right screen, comes from left, and reaches original place smoothly (fan rotating, lights on, no breaking system)"
     >
-      <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
-        {/* Trailing High-Altitude Jet Contrail / Ion Plasma Stream */}
-        <AnimatePresence>
-          {isActive && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 pointer-events-none z-10 overflow-hidden"
-            >
-              {[
-                { top: "45%", left: "15%", delay: 0.6 },
-                { top: "42%", left: "45%", delay: 1.4 },
-                { top: "40%", left: "80%", delay: 2.2 },
-                { top: "43%", left: "20%", delay: 4.2 },
-                { top: "45%", left: "55%", delay: 5.4 },
-              ].map((puff, idx) => (
-                <motion.div
-                  key={`hightech-jet-puff-${idx}`}
-                  initial={{ scale: 0.3, opacity: 0 }}
-                  animate={{ scale: [0.3, 1.8, 2.5], opacity: [0, 0.7, 0] }}
-                  transition={{ duration: 1.8, delay: puff.delay, ease: "easeOut" }}
-                  className="absolute w-16 h-4 rounded-full bg-gradient-to-r from-cyan-300/40 via-sky-100/30 to-white/10 blur-[3px] shadow-[0_0_16px_rgba(56,189,248,0.5)]"
-                  style={{ top: puff.top, left: puff.left }}
-                />
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 pointer-events-none z-40 overflow-hidden"
+              >
+                {[
+                  { top: "45%", left: "15%", delay: 0.6 },
+                  { top: "42%", left: "45%", delay: 1.4 },
+                  { top: "40%", left: "80%", delay: 2.2 },
+                  { top: "43%", left: "20%", delay: 4.2 },
+                  { top: "45%", left: "55%", delay: 5.4 },
+                ].map((puff, idx) => (
+                  <motion.div
+                    key={`hightech-jet-puff-${idx}`}
+                    initial={{ scale: 0.3, opacity: 0 }}
+                    animate={{ scale: [0.3, 1.8, 2.5], opacity: [0, 0.7, 0] }}
+                    transition={{ duration: 1.8, delay: puff.delay, ease: "easeOut" }}
+                    className="absolute w-16 h-4 rounded-full bg-gradient-to-r from-cyan-300/40 via-sky-100/30 to-white/10 blur-[3px] shadow-[0_0_16px_rgba(56,189,248,0.5)]"
+                    style={{ top: puff.top, left: puff.left }}
+                  />
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      <ActiveMotionPortal active={isActive} className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
 
         {/* ===================================================================== */}
         {/* HIGH-TECH JET ANIMATED FLIGHT MOTION                                  */}
@@ -278,8 +280,9 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
                     0,   // Rest at original spot
                   ],
                   scale: [1, 1.2, 1.25, 1.25, 1.25, 1.25, 1.1, 1],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: "0vh", rotate: 0, scale: 1 }
+              : { x: "0vw", y: "0vh", rotate: 0, scale: 1, opacity: 1 }
           }
           transition={
             isActive
@@ -287,6 +290,7 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
                   duration: 7.6,
                   times: [0, 0.16, 0.34, 0.46, 0.50, 0.68, 0.86, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 7.6, times: [0, 0.458, 0.46, 0.5, 0.502, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -634,7 +638,7 @@ export const SmallAirplaneAnimatedEmoji: React.FC<SmallAirplaneAnimatedEmojiProp
             />
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </div>
   );
 };

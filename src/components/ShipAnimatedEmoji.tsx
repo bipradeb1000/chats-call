@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface ShipAnimatedEmojiProps {
   tapTrigger: number;
@@ -24,13 +27,8 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. DEEP OCEAN LINER HORN BLAST (Low resonant steam horn)
@@ -130,7 +128,6 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
           waterSource.stop();
           engineGain.disconnect();
           waterGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -141,6 +138,7 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -172,9 +170,11 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
       {/* ===================================================================== */}
       {/* FULL-WIDTH OCEAN CURRENTS & LOT OF WATER (RIGHT TO LEFT END TO END)   */}
       {/* ===================================================================== */}
-      <AnimatePresence>
-        {isActive && (
-          <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-10 overflow-hidden">
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-30 overflow-hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -240,12 +240,14 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ===================================================================== */}
       {/* OCEAN LINER SHIP MOTION ACROSS SCREEN                                */}
       {/* ===================================================================== */}
-        <div className="relative w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center overflow-visible">
           <motion.div
             key={`ship-motion-${tapTrigger}`}
             animate={
@@ -282,8 +284,9 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
                       0,   // Level floating at rest
                     ],
                     scale: [1, 1.12, 1.18, 1.18, 1.18, 1.16, 1.05, 1],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: "0px", rotate: 0, scale: 1 }
+                : { x: "0vw", y: "0px", rotate: 0, scale: 1, opacity: 1 }
             }
             transition={
               isActive
@@ -291,6 +294,7 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
                     duration: 8.2,
                     times: [0, 0.18, 0.38, 0.48, 0.52, 0.72, 0.88, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 8.2, times: [0, 0.478, 0.48, 0.52, 0.522, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -507,7 +511,7 @@ export const ShipAnimatedEmoji: React.FC<ShipAnimatedEmojiProps> = ({
               <circle cx="150" cy="24" r="6.5" fill="#fef08a" opacity="0.85" filter="blur(1.2px)" />
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </div>
   );
 };

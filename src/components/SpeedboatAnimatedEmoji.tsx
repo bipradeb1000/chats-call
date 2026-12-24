@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface SpeedboatAnimatedEmojiProps {
   tapTrigger: number;
@@ -24,13 +27,8 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. OUTBOARD HIGH-PERFORMANCE V8 MOTOR GROWL & PROPELLER CHURN
@@ -111,7 +109,6 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
           spraySource.stop();
           motorGain.disconnect();
           sprayGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -122,6 +119,7 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -153,9 +151,11 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
       {/* ===================================================================== */}
       {/* FULL-WIDTH OCEAN CURRENTS & ROOSTER TAIL SEA WATER (RIGHT TO LEFT)    */}
       {/* ===================================================================== */}
-      <AnimatePresence>
-        {isActive && (
-          <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-10 overflow-hidden">
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-30 overflow-hidden">
             {/* Deep Ocean Current Waters Flowing End-to-End Right to Left */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -222,12 +222,14 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ===================================================================== */}
       {/* SPEEDBOAT HIGH-SPEED PLANING MOTION ACROSS SCREEN                     */}
       {/* ===================================================================== */}
-        <div className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
           <motion.div
             key={`speedboat-motion-${tapTrigger}`}
             animate={
@@ -273,8 +275,9 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
                       0,   // Level floating at rest
                     ],
                     scale: [1, 1.18, 1.25, 1.25, 1.25, 1.22, 1.08, 1],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: "0px", rotate: 0, scale: 1 }
+                : { x: "0vw", y: "0px", rotate: 0, scale: 1, opacity: 1 }
             }
             transition={
               isActive
@@ -282,6 +285,7 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
                     duration: 7.8,
                     times: [0, 0.16, 0.36, 0.48, 0.52, 0.72, 0.88, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 7.8, times: [0, 0.478, 0.48, 0.52, 0.522, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -479,7 +483,7 @@ export const SpeedboatAnimatedEmoji: React.FC<SpeedboatAnimatedEmojiProps> = ({
               <circle cx="94" cy="69" r="4" fill="#f59e0b" opacity="0.75" filter="blur(1.2px)" />
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </div>
   );
 };

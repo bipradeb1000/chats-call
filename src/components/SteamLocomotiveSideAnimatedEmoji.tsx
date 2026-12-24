@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion, AnimatePresence } from "motion/react";
 
 interface SteamLocomotiveSideAnimatedEmojiProps {
@@ -25,13 +27,8 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. AUTHENTIC INDIAN HEAVY STEAM CHUGGING (Rhythmic Chuff-Chuff)
@@ -158,7 +155,6 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
           screechSource.stop();
           chugGain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -169,6 +165,7 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -206,7 +203,7 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚂 Tap to start iconic Indian broad-gauge Pacific steam locomotive with bullet nose cone, red buffer beam, brass dome, coal tender, chuffing steam clouds, and heritage whistle"
     >
-      <div className="relative w-56 h-28 sm:w-64 sm:h-32 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-56 h-28 sm:w-64 sm:h-32 flex items-center justify-center overflow-visible">
         <motion.div
           key={`indian-steam-train-run-${tapTrigger}`}
           animate={
@@ -215,8 +212,9 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
                   x: ["0vw", "1vw", "-26vw", "-120vw", "120vw", "26vw", "0vw", "-1.5vw", "0vw"],
                   y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                   rotate: [0, 0.5, -1.0, -1.0, -1.0, -1.0, 1.8, -0.8, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -224,6 +222,7 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
                   duration: 5.4,
                   times: [0, 0.05, 0.25, 0.44, 0.46, 0.68, 0.81, 0.89, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 5.4, times: [0, 0.438, 0.44, 0.46, 0.462, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -736,7 +735,7 @@ export const SteamLocomotiveSideAnimatedEmoji: React.FC<SteamLocomotiveSideAnima
             </div>
           )}
         </AnimatePresence>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface RocketAnimatedEmojiProps {
   tapTrigger: number;
@@ -25,13 +28,8 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. LAUNCH COUNTDOWN & IGNITION BEEP (High-tech space telemetry chirp)
@@ -157,7 +155,6 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
           noiseSource.stop();
           rumbleGain.disconnect();
           noiseGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -168,6 +165,7 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -195,36 +193,40 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚀 Rocket: Fires powerful plasma booster, flies across whole screen randomly, exits top of screen, enters from bottom, and returns smoothly to origin"
     >
-      <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
-        {/* Trailing Booster Particle Cloud across whole screen */}
-        <AnimatePresence>
-          {isActive && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 pointer-events-none z-10 overflow-hidden"
-            >
-              {/* Cosmic booster starburst dust sparkles */}
-              {[
-                { top: "25%", left: "30%", delay: 0.8 },
-                { top: "60%", left: "75%", delay: 1.6 },
-                { top: "18%", left: "65%", delay: 2.8 },
-                { top: "72%", left: "20%", delay: 4.2 },
-                { top: "40%", left: "85%", delay: 5.4 },
-              ].map((spark, idx) => (
-                <motion.div
-                  key={`rocket-cosmic-sparkle-${idx}`}
-                  initial={{ scale: 0, opacity: 0 }}
-                  animate={{ scale: [0, 1.4, 0], opacity: [0, 0.9, 0] }}
-                  transition={{ duration: 1.2, delay: spark.delay, ease: "easeOut" }}
-                  className="absolute w-4 h-4 rounded-full bg-gradient-to-r from-amber-300 via-orange-400 to-yellow-200 blur-[1px] shadow-[0_0_12px_#f59e0b]"
-                  style={{ top: spark.top, left: spark.left }}
-                />
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 pointer-events-none z-40 overflow-hidden"
+              >
+                {/* Cosmic booster starburst dust sparkles */}
+                {[
+                  { top: "25%", left: "30%", delay: 0.8 },
+                  { top: "60%", left: "75%", delay: 1.6 },
+                  { top: "18%", left: "65%", delay: 2.8 },
+                  { top: "72%", left: "20%", delay: 4.2 },
+                  { top: "40%", left: "85%", delay: 5.4 },
+                ].map((spark, idx) => (
+                  <motion.div
+                    key={`rocket-cosmic-sparkle-${idx}`}
+                    initial={{ scale: 0, opacity: 0 }}
+                    animate={{ scale: [0, 1.4, 0], opacity: [0, 0.9, 0] }}
+                    transition={{ duration: 1.2, delay: spark.delay, ease: "easeOut" }}
+                    className="absolute w-4 h-4 rounded-full bg-gradient-to-r from-amber-300 via-orange-400 to-yellow-200 blur-[1px] shadow-[0_0_12px_#f59e0b]"
+                    style={{ top: spark.top, left: spark.left }}
+                  />
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
+
+      <ActiveMotionPortal active={isActive} className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
 
         {/* The Animated Rocket */}
         <motion.div
@@ -274,8 +276,9 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
                     45,    // Settle back to natural 45 deg angle
                   ],
                   scale: [1, 1.15, 1.25, 1.1, 1.3, 1.35, 1.25, 1.05, 1],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: "0vh", rotate: 45, scale: 1 }
+              : { x: "0vw", y: "0vh", rotate: 45, scale: 1, opacity: 1 }
           }
           transition={
             isActive
@@ -283,6 +286,7 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
                   duration: 8.6,
                   times: [0, 0.08, 0.24, 0.44, 0.60, 0.72, 0.76, 0.90, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 8.6, times: [0, 0.718, 0.72, 0.76, 0.762, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -568,7 +572,7 @@ export const RocketAnimatedEmoji: React.FC<RocketAnimatedEmojiProps> = ({
             </g>
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </div>
   );
 };

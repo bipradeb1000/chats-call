@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion, AnimatePresence } from "motion/react";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface SailboatAnimatedEmojiProps {
   tapTrigger: number;
@@ -24,13 +27,8 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. OCEAN SEA SWELL & CURRENT WAVES (Brownian Noise Filtered for Rolling Surf)
@@ -129,7 +127,6 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
           waveGain.disconnect();
           windGain.disconnect();
           engineGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -140,6 +137,7 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     setIsActive(true);
@@ -171,9 +169,11 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
       {/* ===================================================================== */}
       {/* FULL-WIDTH OCEAN CURRENTS & LOTS OF WATER (RIGHT TO LEFT END TO END)   */}
       {/* ===================================================================== */}
-      <AnimatePresence>
-        {isActive && (
-          <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-10 overflow-hidden">
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && (
+              <div className="fixed inset-x-0 bottom-0 top-[28vh] pointer-events-none z-30 overflow-hidden">
             {/* 1. DEEP OCEAN CURRENT WATER STREAM LAYER (Right to Left End to End) */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -285,12 +285,14 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ===================================================================== */}
       {/* SAILBOAT FLOATING & VOYAGING ACROSS OCEAN SCREEN                      */}
       {/* ===================================================================== */}
-        <div className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-32 h-32 sm:w-40 sm:h-40 flex items-center justify-center overflow-visible">
           <motion.div
             key={`sailboat-motion-${tapTrigger}`}
             animate={
@@ -336,8 +338,9 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
                       0,   // Level float at rest
                     ],
                     scale: [1, 1.15, 1.2, 1.2, 1.2, 1.18, 1.05, 1],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: "0px", rotate: 0, scale: 1 }
+                : { x: "0vw", y: "0px", rotate: 0, scale: 1, opacity: 1 }
             }
             transition={
               isActive
@@ -345,6 +348,7 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
                     duration: 8.0,
                     times: [0, 0.18, 0.38, 0.48, 0.52, 0.72, 0.88, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 8.0, times: [0, 0.478, 0.48, 0.52, 0.522, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -562,7 +566,7 @@ export const SailboatAnimatedEmoji: React.FC<SailboatAnimatedEmojiProps> = ({
               <circle cx="98" cy="102" r="5" fill="#fef08a" opacity="0.6" filter="blur(1.5px)" />
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </div>
   );
 };

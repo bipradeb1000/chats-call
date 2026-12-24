@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion, AnimatePresence } from "motion/react";
 
 interface SuvSideAnimatedEmojiProps {
@@ -25,13 +27,8 @@ export const SuvSideAnimatedEmoji: React.FC<SuvSideAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. DEFENDER TURBO DIESEL / V8 4x4 ENGINE GROWL
@@ -141,13 +138,13 @@ export const SuvSideAnimatedEmoji: React.FC<SuvSideAnimatedEmojiProps> = ({
           whiteNoise.stop();
           engineGain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {}
       };
     } catch {}
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -185,7 +182,7 @@ export const SuvSideAnimatedEmoji: React.FC<SuvSideAnimatedEmojiProps> = ({
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚙 Tap to start Land Rover Defender SUV, turn on Matrix LED lights, drive right to left, and brake with tyre dust"
     >
-      <div className="relative w-44 h-26 sm:w-52 sm:h-30 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-44 h-26 sm:w-52 sm:h-30 flex items-center justify-center overflow-visible">
         <motion.div
           key={`defender-suv-run-${tapTrigger}`}
           animate={
@@ -194,8 +191,9 @@ export const SuvSideAnimatedEmoji: React.FC<SuvSideAnimatedEmojiProps> = ({
                   x: ["0vw", "1vw", "-30vw", "-120vw", "120vw", "30vw", "0vw", "-1.5vw", "0vw"],
                   y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                   rotate: [0, 1, -1.5, -1.5, -1.5, -1.5, 2.5, -1, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -203,6 +201,7 @@ export const SuvSideAnimatedEmoji: React.FC<SuvSideAnimatedEmojiProps> = ({
                   duration: 5.4,
                   times: [0, 0.05, 0.25, 0.44, 0.46, 0.68, 0.81, 0.89, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 5.4, times: [0, 0.438, 0.44, 0.46, 0.462, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -498,7 +497,7 @@ export const SuvSideAnimatedEmoji: React.FC<SuvSideAnimatedEmojiProps> = ({
             </div>
           )}
         </AnimatePresence>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

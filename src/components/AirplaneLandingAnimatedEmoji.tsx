@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface AirplaneLandingAnimatedEmojiProps {
   tapTrigger: number;
@@ -34,10 +37,10 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
   useEffect(() => {
     updateGeometry();
     window.addEventListener("resize", updateGeometry);
-    window.addEventListener("scroll", updateGeometry);
+    window.addEventListener("scroll", updateGeometry, true);
     return () => {
       window.removeEventListener("resize", updateGeometry);
-      window.removeEventListener("scroll", updateGeometry);
+      window.removeEventListener("scroll", updateGeometry, true);
     };
   }, []);
 
@@ -50,13 +53,8 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. ATC / COCKPIT GPWS APPROACH "MINIMUMS" TONE
@@ -190,7 +188,6 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
           jetGain.disconnect();
           touchGain.disconnect();
           rollGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -201,6 +198,7 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     updateGeometry();
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
@@ -234,19 +232,21 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
       {/* ===================================================================== */}
       {/* AIRPORT RUNWAY SPANNING LEFT TO RIGHT SIDE SCREEN END-TO-END           */}
       {/* ===================================================================== */}
-      <AnimatePresence>
-        {isActive && runwayY !== null && (
-          <motion.div
-            initial={{ opacity: 0, scaleY: 0 }}
-            animate={{ opacity: 1, scaleY: 1 }}
-            exit={{ opacity: 0, scaleY: 0 }}
-            transition={{ duration: 0.35, ease: "easeOut" }}
-            style={{
-              top: `${runwayY}px`,
-              transform: "translateY(0%)", // Top edge of runway is at runwayY where wheels touch
-            }}
-            className="fixed left-0 right-0 w-screen h-12 pointer-events-none z-20 flex items-center overflow-hidden"
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && runwayY !== null && (
+              <motion.div
+                initial={{ opacity: 0, scaleY: 0 }}
+                animate={{ opacity: 1, scaleY: 1 }}
+                exit={{ opacity: 0, scaleY: 0 }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+                style={{
+                  top: `${runwayY}px`,
+                  transform: "translateY(0%)", // Top edge of runway is at runwayY where wheels touch
+                }}
+                className="fixed left-0 right-0 w-screen h-12 pointer-events-none z-40 flex items-center overflow-hidden"
+              >
             {/* Airport Asphalt / Tarmac Pavement Bed */}
             <div className="absolute inset-0 bg-gradient-to-b from-[#1e293b] via-[#0f172a] to-[#020617] border-t-2 border-b border-[#64748b] shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
               {/* Runway Surface Grooving / Heavy Pavement Texture */}
@@ -312,12 +312,14 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ===================================================================== */}
       {/* RUSSIAN PASSENGER AIRLINER (IL-96 / TU-204 / SUPERJET STYLE)          */}
       {/* ===================================================================== */}
-      <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
         <motion.div
           key={`airplane-landing-flight-${tapTrigger}`}
           animate={
@@ -367,8 +369,9 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
                     0,    // Stopped at same place
                   ],
                   scale: [1, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.1, 1],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: "0vh", rotate: 0, scale: 1 }
+              : { x: "0vw", y: "0vh", rotate: 0, scale: 1, opacity: 1 }
           }
           transition={
             isActive
@@ -376,6 +379,7 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
                   duration: 8.0,
                   times: [0, 0.08, 0.24, 0.32, 0.42, 0.56, 0.60, 0.82, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 8.0, times: [0, 0.558, 0.56, 0.6, 0.602, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -667,7 +671,7 @@ export const AirplaneLandingAnimatedEmoji: React.FC<AirplaneLandingAnimatedEmoji
             </g>
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </div>
   );
 };

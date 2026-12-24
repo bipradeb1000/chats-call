@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion, AnimatePresence } from "motion/react";
 
 interface FireEngineSideAnimatedEmojiProps {
@@ -26,13 +28,8 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. HEAVY DIESEL TURBO ENGINE ROAR (0.0s - 3.5s)
@@ -171,7 +168,6 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
           engineGain.disconnect();
           sirenGain.disconnect();
           screechGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -182,6 +178,7 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (dustTimeoutRef.current) clearTimeout(dustTimeoutRef.current);
 
@@ -221,7 +218,7 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚒 Tap to start fire engine, flash red beacons & headlights, sound siren, drive across, and brake with tire dust"
     >
-      <div className="relative w-44 h-28 sm:w-52 sm:h-32 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-44 h-28 sm:w-52 sm:h-32 flex items-center justify-center overflow-visible">
         {/* ========================================================================= */}
         {/* FIRE ENGINE VEHICLE BODY CONTAINER (Crosses screen right-to-left)         */}
         {/* ========================================================================= */}
@@ -238,8 +235,9 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
                   x: ["0vw", "1vw", "-25vw", "-120vw", "120vw", "25vw", "0vw", "-1.5vw", "0vw"],
                   y: [0, -1, 1, 0, 0, 1, -2, 1, 0],
                   rotate: [0, 1, -2, -2, -2, -2, 3, -1, 0], // Dips nose forward during hard braking (3.4s)
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -247,6 +245,7 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
                   duration: 4.4,
                   times: [0, 0.06, 0.22, 0.42, 0.44, 0.65, 0.78, 0.86, 1],
                   ease: "easeInOut",
+                  opacity: { duration: 4.4, times: [0, 0.418, 0.42, 0.44, 0.442, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -695,7 +694,7 @@ export const FireEngineSideAnimatedEmoji: React.FC<FireEngineSideAnimatedEmojiPr
             )}
           </AnimatePresence>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

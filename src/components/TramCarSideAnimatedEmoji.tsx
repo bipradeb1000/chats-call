@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface TramCarSideAnimatedEmojiProps {
   tapTrigger: number;
@@ -33,10 +36,10 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
   useEffect(() => {
     updateGeometry();
     window.addEventListener("resize", updateGeometry);
-    window.addEventListener("scroll", updateGeometry);
+    window.addEventListener("scroll", updateGeometry, true);
     return () => {
       window.removeEventListener("resize", updateGeometry);
-      window.removeEventListener("scroll", updateGeometry);
+      window.removeEventListener("scroll", updateGeometry, true);
     };
   }, []);
 
@@ -49,13 +52,8 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. RHYTHMIC HEAVY RAIL LINE TRACK SOUND ("khata-khat / click-clack" on steel rails)
@@ -151,7 +149,7 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
 
       activeAudioCleanupRef.current = () => {
         try {
-          ctx.close().catch(() => {});
+          // shared AudioContext stays open for reuse
         } catch {
           // ignore
         }
@@ -162,6 +160,7 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     updateGeometry();
@@ -186,19 +185,21 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
       {/* ========================================================================= */}
       {/* OVERHEAD ELECTRIC CATENARY WIRE ROPE (RIGHT TO LEFT END TO END)          */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && wireY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-30 overflow-hidden"
-            style={{
-              top: `${wireY - 14}px`,
-              height: "36px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && wireY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${wireY - 14}px`,
+                  height: "36px",
+                }}
+              >
             <motion.div
               initial={{ scaleX: 0, originX: 1 }}
               animate={{ scaleX: 1 }}
@@ -235,24 +236,28 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* GROUND RAILWAY / TRAM TRACK RAILS (RIGHT TO LEFT END TO END)             */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && railY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-20 overflow-hidden"
-            style={{
-              top: `${railY - 8}px`,
-              height: "22px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && railY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${railY - 8}px`,
+                  height: "22px",
+                }}
+              >
             <motion.div
               initial={{ scaleX: 0, originX: 1 }}
               animate={{ scaleX: 1 }}
@@ -279,7 +284,9 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* 3-CAR INDIAN (KOLKATA CTC) TRAM CONSIST:                                  */}
@@ -296,7 +303,7 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚋 Indian (Kolkata CTC) Tram Consist with Railway Wheels: Overhead catenary wire, rail line, head/middle/back lights, right-to-left loop"
       >
-        <div className="relative w-80 h-30 sm:w-96 sm:h-36 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-80 h-30 sm:w-96 sm:h-36 flex items-center justify-center overflow-visible">
           <motion.div
             key={`tram-consist-run-${tapTrigger}`}
             animate={
@@ -305,8 +312,9 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
                     x: ["0vw", "0.5vw", "-28vw", "-125vw", "125vw", "28vw", "0vw"],
                     y: [0, -0.5, 0.5, 0, 0, 0.5, 0],
                     rotate: [0, 0.2, -0.4, -0.4, -0.4, -0.4, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -314,6 +322,7 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
                     duration: 5.6,
                     times: [0, 0.06, 0.26, 0.46, 0.48, 0.74, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 5.6, times: [0, 0.458, 0.46, 0.48, 0.482, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -744,7 +753,7 @@ export const TramCarSideAnimatedEmoji: React.FC<TramCarSideAnimatedEmojiProps> =
               ))}
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

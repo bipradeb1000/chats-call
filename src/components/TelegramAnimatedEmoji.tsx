@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { isSingleEmoji } from "../utils/emoji";
 import { AmbulanceSideAnimatedEmoji } from "./AmbulanceSideAnimatedEmoji";
 import { FireEngineSideAnimatedEmoji } from "./FireEngineSideAnimatedEmoji";
 import { AutomobileSideAnimatedEmoji } from "./AutomobileSideAnimatedEmoji";
@@ -49,11 +50,15 @@ import { MotorBoatAnimatedEmoji } from "./MotorBoatAnimatedEmoji";
 import { PassengerShipAnimatedEmoji } from "./PassengerShipAnimatedEmoji";
 import { ShipAnimatedEmoji } from "./ShipAnimatedEmoji";
 
+export { isSingleEmoji };
+
 interface TelegramAnimatedEmojiProps {
   emoji: string;
   messageId: string;
   groupSessionId?: string | null;
   lastTappedAt?: number;
+  lastTappedByClientId?: string;
+  autoPlay?: boolean;
   members?: { [id: string]: any };
   currentUserId?: string;
   groupStateServerTime?: number;
@@ -62,40 +67,40 @@ interface TelegramAnimatedEmojiProps {
   onOpenContext?: () => void;
 }
 
-export function isSingleEmoji(str: string): boolean {
-  const trimmed = str.trim();
-  if (!trimmed) return false;
-
-  // Segment characters using Intl.Segmenter to support complex emojis (skin tones, flags, etc.)
-  let segments: string[] = [];
+// Unique per-tab client identifier so the originating tab never double-triggers
+// its own tap when the next poll returns the server's updated lastTappedAt.
+const TAB_TAP_CLIENT_ID = (() => {
+  if (typeof window === "undefined") return "server";
+  const key = "pg_chat_tapClientId";
   try {
-    const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
-    segments = Array.from(segmenter.segment(trimmed)).map((s) => s.segment);
+    let id = sessionStorage.getItem(key);
+    if (!id) {
+      id = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem(key, id);
+    }
+    return id;
   } catch {
-    segments = Array.from(trimmed);
+    return `tab_${Math.random().toString(36).slice(2, 10)}`;
   }
-
-  if (segments.length !== 1) return false;
-
-  const char = segments[0];
-  // Filter out normal plain numbers, letters, space, punctuation
-  const isPlainText = /^[a-zA-Z0-9\s,.!?;:'"()#\-+*=<>_@$%^&~`[\]{}|\\/]+$/.test(char);
-  if (isPlainText) return false;
-
-  // Check if it's high unicode, flag sequence, or standard symbol blocks
-  const isSymbolOrEmoji = /[\uD800-\uDFFF\u2600-\u27BF\u1F300-\u1F9FF\u1F000-\u1F0FF\u1F100-\u1F1FF\u1F200-\u1F2FF\u200D\uFE0F]/u.test(char);
-  return isSymbolOrEmoji || char.charCodeAt(0) > 127;
-}
+})();
 
 export default function TelegramAnimatedEmoji({
   emoji,
   messageId,
   groupSessionId,
   lastTappedAt,
+  lastTappedByClientId,
+  autoPlay = false,
+  onMotionStateChange,
   onOpenContext,
 }: TelegramAnimatedEmojiProps) {
   const [tapTrigger, setTapTrigger] = useState(0);
-  const lastHandledTapTime = useRef<number>(lastTappedAt || 0);
+  const lastSeenRemoteTapRef = useRef<number>(lastTappedAt || 0);
+  const lastLocalTapMsRef = useRef<number>(0);
+  const autoPlayedRef = useRef<boolean>(false);
+  const motionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onMotionStateChangeRef = useRef(onMotionStateChange);
+  onMotionStateChangeRef.current = onMotionStateChange;
 
   const normalizedEmoji = emoji
     .replace(/[\uFE00-\uFE0F]/g, "")
@@ -238,7 +243,7 @@ export default function TelegramAnimatedEmoji({
     if (isTaxi) return 5500;
     if (isSuv) return 5500;
     if (isBus) return 5500;
-    if (isRacingCar) return 4500;
+    if (isRacingCar) return 5400;
     if (isMinibus) return 5500;
     if (isPickupTruck) return 5500;
     if (isDeliveryTruck) return 5500;
@@ -286,34 +291,73 @@ export default function TelegramAnimatedEmoji({
 
   const animationDurationMs = getAnimationDurationMs();
 
-  // Sync animation when remote peers tap or on send
+  const triggerMotionLifecycle = () => {
+    if (motionTimerRef.current) clearTimeout(motionTimerRef.current);
+    onMotionStateChangeRef.current?.(true);
+    motionTimerRef.current = setTimeout(() => {
+      onMotionStateChangeRef.current?.(false);
+    }, animationDurationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (motionTimerRef.current) clearTimeout(motionTimerRef.current);
+      onMotionStateChangeRef.current?.(false);
+    };
+  }, []);
+
+  // Auto-play once when a brand-new single animated emoji message arrives (never for old history)
+  useEffect(() => {
+    if (!isVehicleAnimated || !autoPlay || autoPlayedRef.current) return;
+    autoPlayedRef.current = true;
+    lastLocalTapMsRef.current = Date.now();
+    setTapTrigger((prev) => prev + 1);
+    triggerMotionLifecycle();
+  }, [autoPlay, isVehicleAnimated]);
+
+  // Sync animation when a remote peer (or another tab) taps the emoji
   useEffect(() => {
     if (!lastTappedAt) return;
-    if (lastTappedAt > lastHandledTapTime.current) {
-      lastHandledTapTime.current = lastTappedAt;
+    if (lastTappedAt > lastSeenRemoteTapRef.current) {
+      lastSeenRemoteTapRef.current = lastTappedAt;
+      // Ignore our own tap echoing back from the server poll to prevent mid-animation restarts
+      if (lastTappedByClientId && lastTappedByClientId === TAB_TAP_CLIENT_ID) {
+        return;
+      }
       if (isVehicleAnimated) {
+        lastLocalTapMsRef.current = Date.now();
         setTapTrigger((prev) => prev + 1);
+        triggerMotionLifecycle();
       }
     }
-  }, [lastTappedAt, isVehicleAnimated]);
+  }, [lastTappedAt, lastTappedByClientId, isVehicleAnimated]);
 
   const handleSpecialEmojiTap = () => {
     const now = Date.now();
-    // Ignore any subsequent taps if the animation is currently active/running
-    if (now - lastHandledTapTime.current < animationDurationMs) {
+    // Ignore any subsequent taps while the animation is currently active/running (uses local clock)
+    if (now - lastLocalTapMsRef.current < animationDurationMs) {
       return;
     }
 
-    lastHandledTapTime.current = now;
+    lastLocalTapMsRef.current = now;
     setTapTrigger((prev) => prev + 1);
+    triggerMotionLifecycle();
 
     // Broadcast tap event to other peers in session
     if (groupSessionId) {
       fetch("/api/group/message/tap", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupSessionId, messageId }),
-      }).catch((err) => console.error("Failed to sync tap status:", err));
+        body: JSON.stringify({ groupSessionId, messageId, clientId: TAB_TAP_CLIENT_ID }),
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          const serverTapAt = data?.message?.lastTappedAt;
+          if (typeof serverTapAt === "number" && serverTapAt > lastSeenRemoteTapRef.current) {
+            lastSeenRemoteTapRef.current = serverTapAt;
+          }
+        })
+        .catch((err) => console.error("Failed to sync tap status:", err));
     }
 
     if (navigator.vibrate) {

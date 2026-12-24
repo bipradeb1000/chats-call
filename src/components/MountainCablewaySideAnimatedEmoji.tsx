@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface MountainCablewaySideAnimatedEmojiProps {
   tapTrigger: number;
@@ -30,10 +33,10 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
   useEffect(() => {
     updateGeometry();
     window.addEventListener("resize", updateGeometry);
-    window.addEventListener("scroll", updateGeometry);
+    window.addEventListener("scroll", updateGeometry, true);
     return () => {
       window.removeEventListener("resize", updateGeometry);
-      window.removeEventListener("scroll", updateGeometry);
+      window.removeEventListener("scroll", updateGeometry, true);
     };
   }, []);
 
@@ -46,13 +49,8 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. MOUNTAIN CABLEWAY DEPARTURE GONG / CHIME (Ascending three-tone resonant alpine chime)
@@ -175,7 +173,6 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
           noiseSource.stop();
           motorGain.disconnect();
           noiseGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -186,6 +183,7 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     updateGeometry();
 
@@ -210,19 +208,21 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
       {/* ========================================================================= */}
       {/* OVERHEAD ROPEWAY WIRE (LEFT TO RIGHT SCREEN END-TO-END)                   */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && cableY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-20 overflow-hidden"
-            style={{
-              top: `${cableY - 12}px`,
-              height: "32px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && cableY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.35 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${cableY - 12}px`,
+                  height: "32px",
+                }}
+              >
             <motion.div
               initial={{ scaleX: 0, originX: 0 }}
               animate={{ scaleX: 1 }}
@@ -282,7 +282,9 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* ROPE VEHICLE ('🚠' MOUNTAIN CABLEWAY / GONDOLA CABIN - FACING RIGHT)      */}
@@ -299,7 +301,7 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚠 Mountain Cableway / Ropeway: Attached to overhead wire, natural headlights & cabin glow, smooth electric cable motor, left-to-right continuous journey"
       >
-        <div className="relative w-56 h-36 sm:w-64 sm:h-40 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-56 h-36 sm:w-64 sm:h-40 flex items-center justify-center overflow-visible">
           <motion.div
             key={`mountain-rope-vehicle-run-${tapTrigger}`}
             animate={
@@ -312,8 +314,9 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
                     y: [0, -1.2, 1.8, 0, 0, 1.8, 0],
                     // Natural pendular swing / sway of the suspended gondola cabin (facing right)
                     rotate: [0, -2.2, 2.8, 1.5, 1.5, -2.5, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -321,6 +324,7 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
                     duration: 7.4,
                     times: [0, 0.05, 0.28, 0.48, 0.50, 0.76, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 7.4, times: [0, 0.478, 0.48, 0.5, 0.502, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -684,7 +688,7 @@ export const MountainCablewaySideAnimatedEmoji: React.FC<MountainCablewaySideAni
               </g>
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

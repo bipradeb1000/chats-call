@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
 import { motion } from "motion/react";
 
 interface TrainAnimatedEmojiProps {
@@ -27,13 +28,8 @@ export const TrainAnimatedEmoji: React.FC<TrainAnimatedEmojiProps> = ({
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Authentic Nathan AirChime K3LA Train Horn chords (approx D#, F#, A# frequencies: 311Hz, 370Hz, 470Hz)
@@ -74,7 +70,6 @@ export const TrainAnimatedEmoji: React.FC<TrainAnimatedEmojiProps> = ({
           osc2.stop();
           osc3.stop();
           hornGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -87,12 +82,8 @@ export const TrainAnimatedEmoji: React.FC<TrainAnimatedEmojiProps> = ({
   // Play subtle engine start hum at begin
   const playEngineStartHum = () => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // Low frequency diesel/electric locomotive rumble
@@ -114,6 +105,7 @@ export const TrainAnimatedEmoji: React.FC<TrainAnimatedEmojiProps> = ({
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     if (soundTimeoutRef.current) clearTimeout(soundTimeoutRef.current);
 

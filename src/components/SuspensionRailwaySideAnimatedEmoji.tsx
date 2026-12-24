@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 
 interface SuspensionRailwaySideAnimatedEmojiProps {
   tapTrigger: number;
@@ -30,10 +33,10 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
   useEffect(() => {
     updateGeometry();
     window.addEventListener("resize", updateGeometry);
-    window.addEventListener("scroll", updateGeometry);
+    window.addEventListener("scroll", updateGeometry, true);
     return () => {
       window.removeEventListener("resize", updateGeometry);
-      window.removeEventListener("scroll", updateGeometry);
+      window.removeEventListener("scroll", updateGeometry, true);
     };
   }, []);
 
@@ -46,13 +49,8 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. SUSPENSION MONORAIL DEPARTURE CHIME (Modern 4-note ascending transit melody)
@@ -178,7 +176,6 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
           noiseSource.stop();
           motorGain.disconnect();
           noiseGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -189,6 +186,7 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     updateGeometry();
 
@@ -213,19 +211,21 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
       {/* ========================================================================= */}
       {/* OVERHEAD SUSPENSION MONORAIL RAILING (END-TO-END SCREEN SPAN)             */}
       {/* ========================================================================= */}
-      <AnimatePresence>
-        {isActive && railY !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-            className="fixed left-0 right-0 w-screen pointer-events-none z-20 overflow-hidden"
-            style={{
-              top: `${railY - 14}px`,
-              height: "36px",
-            }}
-          >
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isActive && railY !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.35 }}
+                className="fixed left-0 right-0 w-screen pointer-events-none z-40 overflow-hidden"
+                style={{
+                  top: `${railY - 14}px`,
+                  height: "36px",
+                }}
+              >
             <motion.div
               initial={{ scaleX: 0, originX: 0 }}
               animate={{ scaleX: 1 }}
@@ -282,7 +282,9 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
       {/* ========================================================================= */}
       {/* ROPE/RAIL VEHICLE ('🚟' SUSPENSION RAILWAY MONORAIL - FACING RIGHT)        */}
@@ -299,7 +301,7 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
         className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
         title="🚟 Suspension Railway / Hanging Monorail: Attached to overhead railing, natural headlights & cabin illumination, smooth electric traction engine, continuous left-to-right journey"
       >
-        <div className="relative w-56 h-36 sm:w-64 sm:h-40 flex items-center justify-center overflow-visible">
+        <ActiveMotionPortal active={isActive} className="relative w-56 h-36 sm:w-64 sm:h-40 flex items-center justify-center overflow-visible">
           <motion.div
             key={`suspension-rail-vehicle-run-${tapTrigger}`}
             animate={
@@ -312,8 +314,9 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
                     y: [0, -1, 1.5, 0, 0, 1.5, 0],
                     // Characteristic gentle pendular body banking of suspension monorails
                     rotate: [0, -1.8, 2.4, 1.2, 1.2, -2.2, 0],
+                    opacity: [1, 1, 0, 0, 1, 1],
                   }
-                : { x: "0vw", y: 0, rotate: 0 }
+                : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
             }
             transition={
               isActive
@@ -321,6 +324,7 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
                     duration: 7.4,
                     times: [0, 0.05, 0.28, 0.48, 0.50, 0.76, 1],
                     ease: "easeInOut",
+                    opacity: { duration: 7.4, times: [0, 0.478, 0.48, 0.5, 0.502, 1], ease: "linear" },
                   }
                 : { duration: 0.3 }
             }
@@ -695,7 +699,7 @@ export const SuspensionRailwaySideAnimatedEmoji: React.FC<SuspensionRailwaySideA
               </g>
             </svg>
           </motion.div>
-        </div>
+        </ActiveMotionPortal>
       </motion.div>
     </>
   );

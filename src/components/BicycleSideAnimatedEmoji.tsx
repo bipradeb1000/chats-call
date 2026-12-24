@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion } from "motion/react";
 
 interface BicycleSideAnimatedEmojiProps {
@@ -31,13 +33,8 @@ export const BicycleSideAnimatedEmoji: React.FC<BicycleSideAnimatedEmojiProps> =
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. FREEWHEEL RATCHET / CHAIN SPIN STARTUP (0.2s - 0.7s)
@@ -176,13 +173,13 @@ export const BicycleSideAnimatedEmoji: React.FC<BicycleSideAnimatedEmojiProps> =
           brakeNoise.stop();
           chainGain.disconnect();
           brakeGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {}
       };
     } catch {}
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     clearAllTimeouts();
 
     setIsActive(true);
@@ -230,7 +227,7 @@ export const BicycleSideAnimatedEmoji: React.FC<BicycleSideAnimatedEmojiProps> =
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🚲 Tap to start gear chain, turn on natural head-back lights, drive with rotating spoked wheels, ring bell, and brake with tyre dust at origin"
     >
-      <div className="relative w-44 h-36 sm:w-52 sm:h-40 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-44 h-36 sm:w-52 sm:h-40 flex items-center justify-center overflow-visible">
         {/* Whole Bicycle Moving Entity */}
         <motion.div
           key={`bicycle-motion-${tapTrigger}`}
@@ -256,8 +253,9 @@ export const BicycleSideAnimatedEmoji: React.FC<BicycleSideAnimatedEmojiProps> =
                   ],
                   y: [0, 0, -1, 1, -0.8, 0, 1, -1, 0, 0, 1, -1, -2.5, 1, 0],
                   rotate: [0, 0, 0.6, -0.6, 0.3, 0, -1, -1.2, -1, -1, -1, -1, 3.2, -0.6, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -268,6 +266,7 @@ export const BicycleSideAnimatedEmoji: React.FC<BicycleSideAnimatedEmojiProps> =
                     1.0,
                   ],
                   ease: "linear",
+                  opacity: { duration: 9.3, times: [0, 0.588, 0.59, 0.61, 0.612, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -586,7 +585,7 @@ export const BicycleSideAnimatedEmoji: React.FC<BicycleSideAnimatedEmojiProps> =
             )}
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };

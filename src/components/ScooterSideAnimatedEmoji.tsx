@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
+import { getSharedAudioContext } from "../utils/audio";
+import { ActiveMotionPortal } from "./ActiveMotionPortal";
 import { motion } from "motion/react";
 
 interface ScooterSideAnimatedEmojiProps {
@@ -33,13 +35,8 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
         activeAudioCleanupRef.current = null;
       }
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = getSharedAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
 
       // 1. STARTER KICK LEVER ENGAGEMENT (0.2s - 0.7s)
@@ -215,7 +212,6 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
           kickGain.disconnect();
           engineGain.disconnect();
           brakeGain.disconnect();
-          ctx.close().catch(() => {});
         } catch {
           // ignore
         }
@@ -224,6 +220,7 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
   };
 
   useEffect(() => {
+    if (tapTrigger === 0) return;
     clearAllTimeouts();
 
     setIsActive(true);
@@ -279,7 +276,7 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
       className={`relative inline-flex items-center justify-center cursor-pointer select-none group my-2 ${className}`}
       title="🛵 Tap to start engine, turn on natural head-back lights, ride across screen with 90's sound & 2 horns, and brake with tyre dust at origin"
     >
-      <div className="relative w-44 h-32 sm:w-52 sm:h-36 flex items-center justify-center overflow-visible">
+      <ActiveMotionPortal active={isActive} className="relative w-44 h-32 sm:w-52 sm:h-36 flex items-center justify-center overflow-visible">
         {/* Whole Scooter Moving Entity */}
         <motion.div
           key={`scooter-motion-${tapTrigger}`}
@@ -311,8 +308,9 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
                   ],
                   y: [0, 0, -1, 1, -0.8, 0, 1, -1, 0, 0, 1, -1, -2.5, 1, 0],
                   rotate: [0, 0, 0.8, -0.8, 0.4, 0, -1, -1.2, -1, -1, -1, -1, 3.2, -0.6, 0],
+                  opacity: [1, 1, 0, 0, 1, 1],
                 }
-              : { x: "0vw", y: 0, rotate: 0 }
+              : { x: "0vw", y: 0, rotate: 0, opacity: 1 }
           }
           transition={
             isActive
@@ -323,6 +321,7 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
                     1.0,
                   ],
                   ease: "linear",
+                  opacity: { duration: 9.3, times: [0, 0.588, 0.59, 0.61, 0.612, 1], ease: "linear" },
                 }
               : { duration: 0.3 }
           }
@@ -744,7 +743,7 @@ export const ScooterSideAnimatedEmoji: React.FC<ScooterSideAnimatedEmojiProps> =
             )}
           </svg>
         </motion.div>
-      </div>
+      </ActiveMotionPortal>
     </motion.div>
   );
 };
