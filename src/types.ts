@@ -8,6 +8,10 @@ export interface Member {
   deviceModel?: string;
   ipAddress?: string;
   deviceType?: string; // 'laptop' | 'computer' | 'mobile' | 'tab'
+  avatarUrl?: string; // base64 representation or preset ID of the display picture (DP)
+  lastMotionSeenAt?: number;
+  lastMotionEmoji?: string;
+  cameraFeed?: string;
 }
 
 export interface Message {
@@ -17,7 +21,15 @@ export interface Message {
   text: string;
   timestamp: number;
   isEmojiSticker?: boolean; // If true, rendering a blended emoji composite
-  seenBy?: string[]; // IDs of friends in group who saw this sms
+  isDrawing?: boolean; // If true, rendering a custom canvas drawing
+  drawingData?: { 
+    strokes: any[]; 
+    width?: number; 
+    height?: number; 
+    isExpanded?: boolean;
+    editStartStrokeIndex?: number; // Starting index of newly added/edited strokes
+  }; // Vector stroke data for playback and editing
+  seenBy?: string[]; // IDs of friends in group who saw this message
   reactions?: { [emoji: string]: string[] }; // Map of emoji -> list of senderIds who reacted
   replyTo?: { id: string; senderName: string; text: string; isEmojiSticker?: boolean }; // Reference to parent message being replied to
   editedAt?: number; // Timestamp when message was edited

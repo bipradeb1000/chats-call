@@ -1,16 +1,46 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { 
   Lock, Unlock, ShieldAlert, Cpu, Users, Phone, Wifi, MoreVertical, 
   Send, Smile, Settings, LogOut, Trash2, ShieldCheck, UserPlus, 
   Sparkles, CheckCircle, XCircle, Info, Radio, UserCheck, X, WifiOff, Edit3,
   Laptop, Monitor, Smartphone, Tablet, CornerUpLeft, Maximize, Minimize, Search,
-  MapPin
+  MapPin, Eye, User, Upload, ArrowDown, Keyboard, Undo, Redo, Palette, Check,
+  ChevronUp, ChevronDown, RotateCcw, Gauge, MoreHorizontal
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import EmojiSelector, { EMOJI_CATEGORIES } from "./components/EmojiSelector.jsx";
 import CallScreen from "./components/CallScreen.jsx";
 import TelegramAnimatedEmoji, { isSingleEmoji } from "./components/TelegramAnimatedEmoji.tsx";
+import DrawingReplayCanvas from "./components/DrawingReplayCanvas.js";
+import { DrawingStroke, DrawingCanvasRef, DrawingCanvasState, TOOLS, PEN_TOOLS, SHAPE_TOOLS, PRESET_COLORS, isShapeTool } from "./components/DrawingCanvas.js";
+import { DrawingToolIcon, StandingPenGraphic } from "./components/DrawingToolIcons.tsx";
 import { Group, Member, Message, CallState, WifiInfo } from "./types.js";
+
+function getPureEmojiCount(str: string): number {
+  const trimmed = str.trim();
+  if (!trimmed) return 0;
+
+  let segments: string[] = [];
+  try {
+    const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+    segments = Array.from(segmenter.segment(trimmed)).map((s) => s.segment);
+  } catch {
+    segments = Array.from(trimmed);
+  }
+
+  if (segments.length < 1 || segments.length > 6) return 0;
+
+  for (const char of segments) {
+    const isPlainText = /^[a-zA-Z0-9\s,.!?;:'"()#\-+*=<>_@$%^&~`[\]{}|\\/]+$/.test(char);
+    if (isPlainText) return 0;
+
+    const isSymbolOrEmoji = /[\uD800-\uDFFF\u2600-\u27BF\u1F300-\u1F9FF\u1F000-\u1F0FF\u1F100-\u1F1FF\u1F200-\u1F2FF\u200D\uFE0F]/u.test(char);
+    const isEmoji = isSymbolOrEmoji || char.charCodeAt(0) > 127;
+    if (!isEmoji) return 0;
+  }
+
+  return segments.length;
+}
 
 interface DeviceProfile {
   deviceName: string;
@@ -53,7 +83,7 @@ function getOrCreateUserId() {
   return uId;
 }
 
-function playIncomingSmsSound() {
+function playIncomingMessageSound() {
   try {
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioContextClass) return;
@@ -80,6 +110,132 @@ function playIncomingSmsSound() {
   }
 }
 
+interface RenderUserAvatarProps {
+  avatarUrl?: string;
+  name: string;
+  sizeClassName?: string;
+}
+
+function getAvatarStyle(name: string) {
+  const cleanName = (name || "Anonymous").trim();
+  const firstChar = cleanName.charAt(0).toUpperCase() || "?";
+  const charCode = firstChar.charCodeAt(0) || 0;
+  
+  // Cyberpunk-themed premium gradient palettes
+  const palettes = [
+    {
+      bg: "from-amber-600/30 via-amber-900/10 to-transparent",
+      border: "border-amber-500/40",
+      text: "text-amber-400",
+      glow: "bg-amber-500/10",
+      subBg: "bg-amber-950/20"
+    },
+    {
+      bg: "from-emerald-600/30 via-emerald-900/10 to-transparent",
+      border: "border-emerald-500/40",
+      text: "text-emerald-400",
+      glow: "bg-emerald-500/10",
+      subBg: "bg-emerald-950/20"
+    },
+    {
+      bg: "from-cyan-600/30 via-cyan-900/10 to-transparent",
+      border: "border-cyan-500/40",
+      text: "text-cyan-400",
+      glow: "bg-cyan-500/10",
+      subBg: "bg-cyan-950/20"
+    },
+    {
+      bg: "from-rose-600/30 via-rose-900/10 to-transparent",
+      border: "border-rose-500/40",
+      text: "text-rose-400",
+      glow: "bg-rose-500/10",
+      subBg: "bg-rose-950/20"
+    },
+    {
+      bg: "from-violet-600/30 via-violet-900/10 to-transparent",
+      border: "border-violet-500/40",
+      text: "text-violet-400",
+      glow: "bg-violet-500/10",
+      subBg: "bg-violet-950/20"
+    },
+    {
+      bg: "from-fuchsia-600/30 via-fuchsia-900/10 to-transparent",
+      border: "border-fuchsia-500/40",
+      text: "text-fuchsia-400",
+      glow: "bg-fuchsia-500/10",
+      subBg: "bg-fuchsia-950/20"
+    },
+    {
+      bg: "from-blue-600/30 via-blue-900/10 to-transparent",
+      border: "border-blue-500/40",
+      text: "text-blue-400",
+      glow: "bg-blue-500/10",
+      subBg: "bg-blue-950/20"
+    },
+    {
+      bg: "from-orange-600/30 via-orange-900/10 to-transparent",
+      border: "border-orange-500/40",
+      text: "text-orange-400",
+      glow: "bg-orange-500/10",
+      subBg: "bg-orange-950/20"
+    }
+  ];
+
+  const paletteIndex = charCode % palettes.length;
+  return {
+    char: firstChar,
+    ...palettes[paletteIndex]
+  };
+}
+
+export function RenderUserAvatar({ avatarUrl, name, sizeClassName = "w-8 h-8" }: RenderUserAvatarProps) {
+  const isBase64 = avatarUrl && avatarUrl.startsWith("data:image/");
+  
+  if (isBase64) {
+    return (
+      <div className={`relative rounded-full overflow-hidden border border-zinc-800 shrink-0 ${sizeClassName}`}>
+        <img
+          src={avatarUrl}
+          alt={name}
+          className="w-full h-full object-cover"
+          referrerPolicy="no-referrer"
+        />
+      </div>
+    );
+  }
+
+  // Get style based on the first letter of nickname
+  const style = getAvatarStyle(name);
+
+  // Determine dynamic font sizes for various display context classes
+  let textClass = "text-xs";
+  if (sizeClassName.includes("w-14")) {
+    textClass = "text-xl";
+  } else if (sizeClassName.includes("w-10")) {
+    textClass = "text-sm";
+  } else if (sizeClassName.includes("w-8")) {
+    textClass = "text-xs";
+  } else if (sizeClassName.includes("w-7")) {
+    textClass = "text-[10px]";
+  }
+
+  return (
+    <div className={`relative rounded-full bg-gradient-to-br ${style.bg} ${style.subBg} ${style.border} border flex items-center justify-center shrink-0 overflow-hidden font-mono font-bold ${sizeClassName}`} title={`${name}'s Display Picture`}>
+      {/* Circuit board grid pattern in background */}
+      <div className="absolute inset-0 opacity-15 mix-blend-overlay pointer-events-none bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.15)_0%,rgba(0,0,0,0.65)_100%)]" />
+      <div className="absolute inset-0 opacity-10 pointer-events-none bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%)] bg-[length:100%_4px]" />
+      
+      {/* Dynamic letter based on nickname */}
+      <span className={`select-none ${style.text} ${textClass} tracking-tighter`}>
+        {style.char}
+      </span>
+      
+      {/* Laser glow overlay */}
+      <div className={`absolute inset-0 rounded-full ${style.glow} mix-blend-screen pointer-events-none`} />
+    </div>
+  );
+}
+
 export default function App() {
   const userId = getOrCreateUserId();
   
@@ -97,44 +253,297 @@ export default function App() {
   // Member & Group synchronization States
   const [myMember, setMyMember] = useState<Member | null>(null);
   const [groupState, setGroupState] = useState<Group | null>(null);
+  const [groupStateServerTime, setGroupStateServerTime] = useState<number>(Date.now());
 
-  // Call SMS Overlay intensity settings (Max 75%, Default 40%)
-  const [callNotificationIntensity, setCallNotificationIntensity] = useState<number>(() => {
+
+
+  // UI state controllers
+  const [inputText, setInputText] = useState("");
+  const [editingStrokes, setEditingStrokes] = useState<DrawingStroke[] | null>(null);
+  const [editingDrawingMessageId, setEditingDrawingMessageId] = useState<string | null>(null);
+  const [drawingSpeedMap, setDrawingSpeedMap] = useState<Record<string, number>>({});
+  const [replayTriggerMap, setReplayTriggerMap] = useState<Record<string, number>>({});
+  const [playingDrawings, setPlayingDrawings] = useState<Record<string, boolean>>({});
+  const longPressTimerRef = useRef<any>(null);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [activeEmojiMode, setActiveEmojiMode] = useState<"emoji" | "draw">("emoji");
+  const [isExpandedEmoji, setIsExpandedEmoji] = useState(false);
+  const [isExpandedDraw, setIsExpandedDraw] = useState(false);
+
+  // Always reset expansion states to normal size when opening emoji/draw section unless editing drawing
+  useEffect(() => {
+    if (!editingDrawingMessageId) {
+      setIsExpandedEmoji(false);
+      setIsExpandedDraw(false);
+    }
+  }, [showEmojiPicker, activeEmojiMode]);
+  const drawingCanvasRef = useRef<DrawingCanvasRef | null>(null);
+  const [drawingInfo, setDrawingInfo] = useState<DrawingCanvasState>(() => {
+    let savedTool = "ballpen";
+    let savedPen = "ballpen";
+    let savedShape = "rectangle";
+    let savedColor = "#ffcc00";
     try {
-      const saved = localStorage.getItem("call_notification_intensity");
-      if (saved) {
-        const val = parseInt(saved, 10);
-        if (!isNaN(val) && val >= 0 && val <= 75) return val;
-      }
+      savedTool = localStorage.getItem("pg_draw_selectedTool") || "ballpen";
+      savedPen = localStorage.getItem("pg_draw_selectedPen") || "ballpen";
+      savedShape = localStorage.getItem("pg_draw_selectedShape") || "rectangle";
+      savedColor = localStorage.getItem("pg_draw_selectedColor") || "#ffcc00";
     } catch (e) {}
-    return 40;
+    const activeToolDef = TOOLS.find(t => t.id === savedTool) || TOOLS[0];
+    return {
+      canUndo: false,
+      canRedo: false,
+      hasStrokes: false,
+      canSend: false,
+      canClear: false,
+      isEditingExisting: false,
+      selectedTool: savedTool as any,
+      selectedPen: savedPen as any,
+      selectedShape: savedShape as any,
+      isShapeMode: isShapeTool(savedTool),
+      selectedColor: savedColor,
+      activeToolDef,
+      activeThickness: activeToolDef.defaultThickness,
+      upperTapState: 0,
+      shapeTapState: 0,
+      isThicknessOpen: false,
+      isColorPickerOpen: false,
+      hue: 45,
+      sat: 100,
+      light: 50,
+    };
   });
 
+  const handleDrawingCanvasUpdate = useCallback((state: DrawingCanvasState) => {
+    setDrawingInfo((prev) => {
+      if (
+        prev.canUndo === state.canUndo &&
+        prev.canRedo === state.canRedo &&
+        prev.hasStrokes === state.hasStrokes &&
+        prev.canSend === state.canSend &&
+        prev.canClear === state.canClear &&
+        prev.isEditingExisting === state.isEditingExisting &&
+        prev.selectedTool === state.selectedTool &&
+        prev.selectedPen === state.selectedPen &&
+        prev.selectedShape === state.selectedShape &&
+        prev.isShapeMode === state.isShapeMode &&
+        prev.selectedColor === state.selectedColor &&
+        prev.activeThickness === state.activeThickness &&
+        prev.upperTapState === state.upperTapState &&
+        prev.shapeTapState === state.shapeTapState &&
+        prev.isThicknessOpen === state.isThicknessOpen &&
+        prev.isColorPickerOpen === state.isColorPickerOpen &&
+        prev.hue === state.hue &&
+        prev.sat === state.sat &&
+        prev.light === state.light
+      ) {
+        return prev;
+      }
+      return state;
+    });
+  }, []);
+  const [showAllReactEmojis, setShowAllReactEmojis] = useState(false);
+  const [showThreeDots, setShowThreeDots] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"wifi" | "lock" | "dp">("wifi");
+  const [showWhoModal, setShowWhoModal] = useState(false);
+  const [seenByMessageId, setSeenByMessageId] = useState<string | null>(null);
+  const [readReceiptsActiveTab, setReadReceiptsActiveTab] = useState<"all" | "seen" | "sent">("all");
+  const [tempNickname, setTempNickname] = useState("");
+  const [renamingMemberId, setRenamingMemberId] = useState<string | null>(null);
+  const [inspectMemberId, setInspectMemberId] = useState<string | null>(null);
+  const [inspectEditNickname, setInspectEditNickname] = useState<string>("");
+  const [showCallSummaryModal, setShowCallSummaryModal] = useState(false);
+  const [mentionSearch, setMentionSearch] = useState<string | null>(null);
+  const [mentionCursorIndex, setMentionCursorIndex] = useState<number>(-1);
+
   const processedMessageIdsRef = useRef<Set<string>>(new Set());
+
+  const [chromeNotificationPermission, setChromeNotificationPermission] = useState<string>(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      return Notification.permission;
+    }
+    return "unsupported";
+  });
+
+  const [isReadingActive, setIsReadingActive] = useState<boolean>(true);
+  const isReadingActiveRef = useRef<boolean>(true);
+
+  const evaluateReadingStatus = () => {
+    const isFocused = document.hasFocus();
+    const isHidden = document.hidden || (typeof document !== "undefined" && document.visibilityState === "hidden");
+    
+    const isActivelyReading = isFocused && !isHidden;
+    if (isReadingActiveRef.current !== isActivelyReading) {
+      isReadingActiveRef.current = isActivelyReading;
+      setIsReadingActive(isActivelyReading);
+    }
+  };
 
   useEffect(() => {
     processedMessageIdsRef.current.clear();
   }, [groupSessionId]);
+
+  const requestChromeNotificationPermission = () => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      Notification.requestPermission().then((perm) => {
+        setChromeNotificationPermission(perm);
+      });
+    }
+  };
+
+  const triggerSystemPushNotification = (msg: Message) => {
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      const senderName = msg.senderName || "Group Member";
+      const formattedName = getRenderedLabel ? getRenderedLabel(msg.senderId, senderName) : senderName;
+      
+      try {
+        const notification = new Notification(`SMS from ${formattedName}`, {
+          body: msg.isEmojiSticker ? "🎬 Sent an emoji sticker" : msg.text,
+          icon: "/favicon.ico",
+          tag: msg.id,
+          requireInteraction: false,
+        });
+
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+        };
+      } catch (err) {
+        console.warn("Could not display browser Notification:", err);
+      }
+    }
+  };
+
+  // Track reading focus and conditions (scrolled up, checking other slides/modals, or page hidden)
+  useEffect(() => {
+    evaluateReadingStatus();
+
+    const onFocus = () => evaluateReadingStatus();
+    const onBlur = () => {
+      isReadingActiveRef.current = false;
+      setIsReadingActive(false);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        isReadingActiveRef.current = false;
+        setIsReadingActive(false);
+      } else {
+        evaluateReadingStatus();
+      }
+    };
+
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    const pollInterval = setInterval(evaluateReadingStatus, 600);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearInterval(pollInterval);
+    };
+  }, [
+    showSettingsModal,
+    showWhoModal,
+    showCallSummaryModal,
+    seenByMessageId,
+    renamingMemberId,
+    inspectMemberId,
+    showEmojiPicker
+  ]);
   
+  // Auto-request chrome push notifications when entering or creating a group room
+  useEffect(() => {
+    if (groupSessionId && typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        Notification.requestPermission().then((perm) => {
+          setChromeNotificationPermission(perm);
+        });
+      }
+    }
+  }, [groupSessionId]);
+
   // Nicknames only visible "for me"
   const [customNames, setCustomNames] = useState<{ [id: string]: string }>(() => {
     const raw = localStorage.getItem("pg_custom_nicknames");
     return raw ? JSON.parse(raw) : {};
   });
 
-  // UI state controllers
-  const [inputText, setInputText] = useState("");
-  const [chatSearchQuery, setChatSearchQuery] = useState("");
-  const [showSearchBar, setShowSearchBar] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [showThreeDots, setShowThreeDots] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"wifi" | "lock" | "overlay">("wifi");
-  const [showWhoModal, setShowWhoModal] = useState(false);
-  const [tempNickname, setTempNickname] = useState("");
-  const [renamingMemberId, setRenamingMemberId] = useState<string | null>(null);
-  const [inspectMemberId, setInspectMemberId] = useState<string | null>(null);
-  const [inspectEditNickname, setInspectEditNickname] = useState<string>("");
+  // Automatically prune custom nicknames and cache when anyone exits or is removed from the active group
+  useEffect(() => {
+    if (groupState && groupState.members) {
+      let changed = false;
+      const updatedNames = { ...customNames };
+      for (const key of Object.keys(updatedNames)) {
+        if (!groupState.members[key] && key !== userId) {
+          delete updatedNames[key];
+          changed = true;
+        }
+      }
+      if (changed) {
+        setCustomNames(updatedNames);
+        localStorage.setItem("pg_custom_nicknames", JSON.stringify(updatedNames));
+        window.dispatchEvent(new CustomEvent("pg-nicknames-updated"));
+      }
+    }
+  }, [groupState, userId]);
+
+  // Display picture upload state
+  const [dpDragOver, setDpDragOver] = useState(false);
+
+  // Scroll and unread messages count states
+  const [showScrollDownBtn, setShowScrollDownBtn] = useState(false);
+  const [unreadCountSinceScrolledUp, setUnreadCountSinceScrolledUp] = useState(0);
+  const prevMessagesLength = useRef<number>(0);
+
+
+  
+  const handleAvatarImgUpload = (file: File) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert("File size exceeds 2MB limit. Please choose a smaller picture.");
+      return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const base64 = e.target?.result as string;
+      if (base64) {
+        localStorage.setItem("pg_chat_myAvatar", base64);
+        
+        // Push update to the active group session
+        if (groupSessionId && userId) {
+          try {
+            const res = await fetch("/api/group/update-member", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                groupSessionId,
+                userId,
+                avatarUrl: base64
+              })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data.member) {
+                setMyMember(data.member);
+              }
+            }
+          } catch (err) {
+            console.error("Error synchronizing profile picture to server:", err);
+          }
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Simulated Wifi settings state
   const [wifiSsid, setWifiSsid] = useState("");
@@ -147,7 +556,6 @@ export default function App() {
   const [activeCallLocal, setActiveCallLocal] = useState<CallState | null>(null);
   const [incomingCallRequest, setIncomingCallRequest] = useState<CallState | null>(null);
   const [outgoingCallDetails, setOutgoingCallDetails] = useState<CallState | null>(null);
-  const [showCallSummaryModal, setShowCallSummaryModal] = useState(false);
   const [endedCallSummary, setEndedCallSummary] = useState<{
     answers: { [memberId: string]: string };
     groupCall: boolean;
@@ -156,21 +564,42 @@ export default function App() {
   // Group Lock Pop notification (5 second delay)
   const [lockNotification, setLockNotification] = useState<string | null>(null);
   const lockAlertLogged = useRef<boolean>(false);
+  
+
 
   // Advanced Chat Feature States (typing, reply, editing, and reaction overlays)
   const [activeTypingUsers, setActiveTypingUsers] = useState<{ id: string; name: string }[]>([]);
   const [replyingMessage, setReplyingMessage] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [contextMessage, setContextMessage] = useState<Message | null>(null);
+  const modalOpenedTimeRef = useRef<number>(0);
+
+  const openContextMessage = (msg: Message) => {
+    modalOpenedTimeRef.current = Date.now();
+    setContextMessage(msg);
+  };
   const [showQuickReactMsgId, setShowQuickReactMsgId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [isTenBlinks, setIsTenBlinks] = useState<boolean>(false);
+
+  // Tracks active playing emoji messages on this client's device to report "Seeing Motion"
+  const [activePlayingEmojis, setActivePlayingEmojis] = useState<{ [messageId: string]: string }>({});
 
   // Swipe reply & Long press gesture tracks
   const touchStartX = useRef<number>(0);
   const [draggedMsgId, setDraggedMsgId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<number>(0);
   const longPressTimer = useRef<any | null>(null);
-  const [reactCategory, setReactCategory] = useState<string>("smileys");
+  const [reactCategory, setReactCategory] = useState<string>("emoji_people");
+
+  useEffect(() => {
+    if (!contextMessage) {
+      setShowAllReactEmojis(false);
+      setReactCategory("emoji_people");
+    }
+  }, [contextMessage]);
+
+
 
   // Fetch status message (join group / error feedback)
   const [entranceError, setEntranceError] = useState<string | null>(null);
@@ -253,6 +682,7 @@ export default function App() {
     replyingMessage,
     showEmojiPicker,
     activeCallLocal,
+    seenByMessageId,
   };
 
   // Intercept keydown to inhibit spontaneous escape keys and back navigation
@@ -296,7 +726,8 @@ export default function App() {
         views.contextMessage !== null ||
         views.editingMessage !== null ||
         views.replyingMessage !== null ||
-        views.showEmojiPicker;
+        views.showEmojiPicker ||
+        views.seenByMessageId !== null;
 
       if (isAnyModalOpen) {
         window.history.pushState({ isFs: true }, "", window.location.href);
@@ -313,6 +744,7 @@ export default function App() {
         if (views.editingMessage !== null) setEditingMessage(null);
         if (views.replyingMessage !== null) setReplyingMessage(null);
         if (views.showEmojiPicker) setShowEmojiPicker(false);
+        if (views.seenByMessageId !== null) setSeenByMessageId(null);
         return;
       }
 
@@ -356,6 +788,77 @@ export default function App() {
       window.removeEventListener("minimize-active-call", handleMinimizeEvent);
     };
   }, [showRestoreOverlay]);
+
+  // Handling dismissal of slides and keyboard blur on free-screen press
+  useEffect(() => {
+    const handleFreeScreenPress = (e: MouseEvent | TouchEvent) => {
+      if (!groupState) return;
+
+      const target = e.target as HTMLElement;
+      if (!target) return;
+
+      // Check if any of our slides or panels are open
+      const isAnySlideOpen = showEmojiPicker ||
+        contextMessage !== null ||
+        showWhoModal ||
+        inspectMemberId !== null ||
+        seenByMessageId !== null ||
+        showSettingsModal ||
+        showThreeDots ||
+        showSearchBar ||
+        replyingMessage !== null ||
+        editingMessage !== null;
+
+      // If no slides or panels are open, we do absolutely nothing and do not interfere (so keyboard stays focused)
+      if (!isAnySlideOpen) return;
+
+      // Identify if they clicked on our toggle/trigger buttons or inside open panels
+      const isInsidePanel = target.closest('.modal-content');
+      const isInsideEmojiPicker = !!target.closest('#emoji-keyboard-container') || !!target.closest('#drawing-toolbar-container') || !!target.closest('[data-trigger-emoji="true"]') || !!target.closest('footer');
+      if (isInsidePanel) return;
+
+      const isEmojiTrigger = !!target.closest('[data-trigger-emoji="true"]');
+      const isThreeDotsTrigger = !!target.closest('[data-trigger-threedots="true"]');
+      const isSearchTrigger = !!target.closest('[data-trigger-search="true"]');
+      const isSettingsTrigger = !!target.closest('[data-trigger-settings="true"]');
+      const isWhoTrigger = !!target.closest('[data-trigger-who="true"]');
+
+      // Clear/close all open sliders and overlays based on what they clicked
+      if (showEmojiPicker && !isInsideEmojiPicker) setShowEmojiPicker(false);
+      if (contextMessage !== null) setContextMessage(null);
+      if (showWhoModal && !isWhoTrigger) setShowWhoModal(false);
+      if (inspectMemberId !== null) {
+        setInspectMemberId(null);
+        setInspectEditNickname("");
+      }
+      if (seenByMessageId !== null) {
+        setSeenByMessageId(null);
+        setReadReceiptsActiveTab("all");
+      }
+      if (showSettingsModal && !isSettingsTrigger) setShowSettingsModal(false);
+      if (showThreeDots && !isThreeDotsTrigger) setShowThreeDots(false);
+      if (showSearchBar && !isSearchTrigger) setShowSearchBar(false);
+    };
+
+    window.addEventListener("click", handleFreeScreenPress, { capture: true });
+    window.addEventListener("touchstart", handleFreeScreenPress, { capture: true });
+    return () => {
+      window.removeEventListener("click", handleFreeScreenPress, { capture: true });
+      window.removeEventListener("touchstart", handleFreeScreenPress, { capture: true });
+    };
+  }, [
+    groupState,
+    showEmojiPicker,
+    contextMessage,
+    showWhoModal,
+    inspectMemberId,
+    seenByMessageId,
+    showSettingsModal,
+    showThreeDots,
+    showSearchBar,
+    replyingMessage,
+    editingMessage
+  ]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -455,10 +958,93 @@ export default function App() {
   }, []);
 
   const lastTypingPulse = useRef<number>(0);
-  const handleTypingPulse = () => {
+  const typingTimeoutRef = useRef<any | null>(null);
+
+  const mentionMatches = useMemo(() => {
+    if (mentionSearch === null || !groupState || !groupState.members) return [];
+    const searchLower = mentionSearch.toLowerCase();
+    
+    return Object.values(groupState.members)
+      .map((m: any) => {
+        const name = customNames[m.id] || m.name || "Peer";
+        return { id: m.id, name };
+      })
+      .filter((m) => {
+        if (m.id === userId) return false;
+        return m.name.toLowerCase().includes(searchLower);
+      });
+  }, [mentionSearch, groupState, customNames, userId]);
+
+  const selectMention = (memberId: string, name: string) => {
+    if (mentionCursorIndex === -1 && mentionSearch === null) return;
+    const textBeforeAt = inputText.substring(0, mentionCursorIndex);
+    const textAfterAutocomplete = inputText.substring(mentionCursorIndex + 1 + (mentionSearch?.length || 0));
+    const newText = `${textBeforeAt}@${name} ${textAfterAutocomplete}`;
+    
+    setInputText(newText);
+    setMentionSearch(null);
+    setMentionCursorIndex(-1);
+    
+    setTimeout(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        const newCursorPos = textBeforeAt.length + name.length + 2;
+        textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
+        
+        textareaRef.current.style.height = "auto";
+        textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+      }
+    }, 10);
+  };
+
+  const renderMessageTextWithMentions = (text: string, isMyMessage: boolean) => {
+    if (!text.includes("@")) return text;
+    
+    const parts = text.split(/(\s+)/);
+    return parts.map((part, index) => {
+      if (part.startsWith("@") && part.length > 1) {
+        const cleanName = part.substring(1).replace(/[,.:;!?~]*/, "");
+        const punctuation = part.substring(1 + cleanName.length);
+        
+        return (
+          <span key={index}>
+            <span
+              className={`px-1.5 py-0.5 rounded font-bold transition-all inline-block ${
+                isMyMessage
+                  ? "bg-black/20 text-black shadow-[inset_0_0_2px_rgba(0,0,0,0.15)]"
+                  : "bg-amber-500/20 text-amber-400 border border-amber-500/15"
+              }`}
+            >
+              @{cleanName}
+            </span>
+            {punctuation}
+          </span>
+        );
+      }
+      return part;
+    });
+  };
+
+  const handleTypingPulse = (isTyping: boolean) => {
     if (!groupSessionId) return;
+
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+
+    if (!isTyping) {
+      fetch("/api/group/typing/clear", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupSessionId, userId }),
+      }).catch(() => {});
+      lastTypingPulse.current = 0;
+      return;
+    }
+
     const now = Date.now();
-    if (now - lastTypingPulse.current > 2500) {
+    if (now - lastTypingPulse.current > 1000) {
       lastTypingPulse.current = now;
       fetch("/api/group/typing", {
         method: "POST",
@@ -466,16 +1052,27 @@ export default function App() {
         body: JSON.stringify({ groupSessionId, userId }),
       }).catch((e) => console.error("Typing error:", e));
     }
+
+    typingTimeoutRef.current = setTimeout(() => {
+      handleTypingPulse(false);
+    }, 2000);
   };
 
-  // Sync state loops - regular polling every 1.5 seconds for instant updates (Wi-Fi, calling, settings, locks)
+  // Tracks and holds reference of isSeeingMotion to avoid closure stale state in fast loops
+  const isSeeingMotionRef = useRef<string | false>(false);
+  const firstPlayingEmoji = Object.values(activePlayingEmojis).find(v => typeof v === 'string');
+  isSeeingMotionRef.current = firstPlayingEmoji || false;
+
+  // Sync state loops - regular polling every 1.0 second for instant updates (Wi-Fi, calling, settings, locks)
   useEffect(() => {
     if (!groupSessionId) return;
 
     let isSubscribed = true;
 
     const fetchState = () => {
-      fetch(`/api/group/state/${groupSessionId}?userId=${userId}`)
+      const motionActiveStr = isSeeingMotionRef.current ? encodeURIComponent(isSeeingMotionRef.current) : "false";
+      const isReading = isReadingActiveRef.current;
+      fetch(`/api/group/state/${groupSessionId}?userId=${userId}&markSeen=${isReading}&isSeeingMotion=${motionActiveStr}`)
         .then((res) => res.json())
         .then((data) => {
           if (!isSubscribed) return;
@@ -496,9 +1093,23 @@ export default function App() {
                 if (!processedMessageIdsRef.current.has(msg.id)) {
                   processedMessageIdsRef.current.add(msg.id);
                   if (!isFirstSync) {
-                    window.dispatchEvent(new CustomEvent("new-incoming-sms", { detail: msg }));
+                    window.dispatchEvent(new CustomEvent("new-incoming-message", { detail: msg }));
                     if (msg.senderId !== userId) {
-                      playIncomingSmsSound();
+                      playIncomingMessageSound();
+                      
+                      // Vibrate if API is supported by the hardware/app
+                      if (typeof navigator !== "undefined" && navigator.vibrate) {
+                        try {
+                          navigator.vibrate([100, 80, 100]);
+                        } catch (err) {
+                          // ignore vibration failures
+                        }
+                      }
+                      
+                      // Trigger System Chrome Notification if user is scrolled up, page hidden or in other slides/modals
+                      if (!isReadingActiveRef.current) {
+                        triggerSystemPushNotification(msg);
+                      }
                     }
                   }
                 }
@@ -506,6 +1117,9 @@ export default function App() {
             }
 
             setGroupState(updatedGroup);
+            if (data.serverTime) {
+              setGroupStateServerTime(data.serverTime);
+            }
 
             if (data.activeTypingUsers) {
               setActiveTypingUsers(data.activeTypingUsers);
@@ -534,20 +1148,46 @@ export default function App() {
                 // If we haven't answered yet, show banner
                 const myAnswerState = activeCall.answers[userId];
                 if (!myAnswerState || myAnswerState.status === "pending") {
-                  setIncomingCallRequest(activeCall);
-                  setActiveCallLocal(null);
+                  setIncomingCallRequest((prev) => {
+                    if (prev && prev.createdAt === activeCall.createdAt && JSON.stringify(prev.answers) === JSON.stringify(activeCall.answers)) {
+                      return prev;
+                    }
+                    return activeCall;
+                  });
+                  setActiveCallLocal((prev) => {
+                    if (prev === null) return null;
+                    return null;
+                  });
                 } else if (myAnswerState.status === "answered") {
                   setIncomingCallRequest(null);
-                  setActiveCallLocal(activeCall);
+                  setActiveCallLocal((prev) => {
+                    if (prev && prev.createdAt === activeCall.createdAt && JSON.stringify(prev.answers) === JSON.stringify(activeCall.answers) && prev.ended === activeCall.ended) {
+                      return prev;
+                    }
+                    return activeCall;
+                  });
                 } else {
                   // User rejected or auto-rejected
                   setIncomingCallRequest(null);
-                  setActiveCallLocal(null);
+                  setActiveCallLocal((prev) => {
+                    if (prev === null) return null;
+                    return null;
+                  });
                 }
               } else {
                 // We are the caller, sync call
-                setOutgoingCallDetails(activeCall);
-                setActiveCallLocal(activeCall);
+                setOutgoingCallDetails((prev) => {
+                  if (prev && prev.createdAt === activeCall.createdAt && JSON.stringify(prev.answers) === JSON.stringify(activeCall.answers) && prev.ended === activeCall.ended) {
+                    return prev;
+                  }
+                  return activeCall;
+                });
+                setActiveCallLocal((prev) => {
+                  if (prev && prev.createdAt === activeCall.createdAt && JSON.stringify(prev.answers) === JSON.stringify(activeCall.answers) && prev.ended === activeCall.ended) {
+                    return prev;
+                  }
+                  return activeCall;
+                });
               }
             } else {
               // No call is active
@@ -555,9 +1195,10 @@ export default function App() {
               setOutgoingCallDetails(null);
               
               // If we were inside call view, and call is cleaned, exit call screen
-              if (activeCallLocal) {
-                setActiveCallLocal(null);
-              }
+              setActiveCallLocal((prev) => {
+                if (prev === null) return null;
+                return null;
+              });
             }
           }
         })
@@ -565,13 +1206,13 @@ export default function App() {
     };
 
     fetchState();
-    const interval = setInterval(fetchState, 1500);
+    const interval = setInterval(fetchState, 1000);
 
     return () => {
       isSubscribed = false;
       clearInterval(interval);
     };
-  }, [groupSessionId, userId, activeCallLocal]);
+  }, [groupSessionId, userId]);
 
   // Trigger tactile vibration pattern for incoming call request rings
   useEffect(() => {
@@ -586,6 +1227,22 @@ export default function App() {
       return () => clearInterval(intervalId);
     }
   }, [incomingCallRequest?.id, !!activeCallLocal]);
+
+  // Cleanup typing timeout and clear active typing on exit/unmount
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+      }
+      if (groupSessionId && userId) {
+        fetch("/api/group/typing/clear", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ groupSessionId, userId }),
+        }).catch(() => {});
+      }
+    };
+  }, [groupSessionId, userId]);
 
   // Register receiver to let nested CallScreen trigger group settings modal overlay
   useEffect(() => {
@@ -605,16 +1262,40 @@ export default function App() {
     scrollToBottom();
   }, [groupSessionId]);
 
-  // Scroll to bottom on new messages if currently at the chats finishing point
+  // Synchronize browser tab favicon with user-uploaded custom DP
   useEffect(() => {
+    const avatar = myMember?.avatarUrl || localStorage.getItem("pg_chat_myAvatar");
+    if (avatar && avatar.startsWith("data:image/")) {
+      const link: HTMLLinkElement | null = document.querySelector("link[rel~='icon']");
+      if (link) {
+        link.href = avatar;
+      }
+    }
+  }, [myMember?.avatarUrl]);
+
+  // Scroll to bottom on new messages or update unread count if scrolled up
+  useEffect(() => {
+    if (!groupState?.messages) return;
+    const currentLength = groupState.messages.length;
+    
+    if (prevMessagesLength.current > 0 && currentLength > prevMessagesLength.current) {
+      const diff = currentLength - prevMessagesLength.current;
+      if (!isAtBottomRef.current) {
+        setUnreadCountSinceScrolledUp((prev) => prev + diff);
+      }
+    }
+    prevMessagesLength.current = currentLength;
+
     if (isAtBottomRef.current) {
       scrollToBottom();
+      setUnreadCountSinceScrolledUp(0);
     }
   }, [groupState?.messages]);
 
   // Clean local presence records on exit
   const handleLocalExitWipe = () => {
     localStorage.removeItem("pg_chat_sessionSec");
+    localStorage.removeItem("pg_chat_myAvatar"); // Automatically clear set DP on exit/removed
     setGroupSessionId("");
     setGroupState(null);
     setMyMember(null);
@@ -636,6 +1317,7 @@ export default function App() {
     }
 
     const devProfile = getOrCreateDeviceProfile();
+    const storedAvatar = localStorage.getItem("pg_chat_myAvatar") || "default_chip";
 
     fetch("/api/group/create", {
       method: "POST",
@@ -648,6 +1330,7 @@ export default function App() {
         deviceModel: devProfile.deviceModel,
         ipAddress: devProfile.ipAddress,
         deviceType: devProfile.deviceType,
+        avatarUrl: storedAvatar,
       }),
     })
       .then((res) => {
@@ -686,6 +1369,7 @@ export default function App() {
     }
 
     const devProfile = getOrCreateDeviceProfile();
+    const storedAvatar = localStorage.getItem("pg_chat_myAvatar") || "default_chip";
 
     fetch("/api/group/join", {
       method: "POST",
@@ -698,6 +1382,7 @@ export default function App() {
         deviceModel: devProfile.deviceModel,
         ipAddress: devProfile.ipAddress,
         deviceType: devProfile.deviceType,
+        avatarUrl: storedAvatar,
       }),
     })
       .then((res) => {
@@ -724,10 +1409,97 @@ export default function App() {
       .catch((err) => setEntranceError(err.message));
   };
 
+  // Extract and save emojis present in text to localStorage for the 'recent' emoji category
+  const extractAndSaveEmojis = (text: string) => {
+    if (!text) return;
+    const matches = text.match(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu);
+    if (!matches) return;
+
+    const uniqueEmojis = Array.from(new Set(matches)).filter(em => {
+      const codePoint = em.codePointAt(0);
+      if (!codePoint) return false;
+      if (codePoint >= 48 && codePoint <= 57) return false; // Exclude numbers 0-9
+      return true;
+    });
+
+    if (uniqueEmojis.length === 0) return;
+
+    try {
+      const saved = localStorage.getItem("recent_emojis_usage_v3");
+      let usageObj: Record<string, number> = {};
+      if (saved) {
+        try {
+          usageObj = JSON.parse(saved);
+        } catch (e) {}
+      }
+      if (typeof usageObj !== "object" || usageObj === null) {
+        usageObj = {};
+      }
+
+      uniqueEmojis.forEach((emoji) => {
+        usageObj[emoji] = (usageObj[emoji] || 0) + 1;
+      });
+
+      localStorage.setItem("recent_emojis_usage_v3", JSON.stringify(usageObj));
+
+      // Also update and re-sort persistent recent emojis list by lifetime usage count
+      const recentsSaved = localStorage.getItem("persistent_recent_emojis_v2");
+      let recentList: string[] = ["😀", "🔥", "👍", "❤️", "✨", "🎉", "👀", "😂", "🚀", "🌟"];
+      if (recentsSaved) {
+        try {
+          const parsed = JSON.parse(recentsSaved);
+          if (Array.isArray(parsed) && parsed.length > 0) recentList = parsed;
+        } catch (e) {}
+      }
+
+      uniqueEmojis.forEach((emoji) => {
+        if (!recentList.includes(emoji)) {
+          recentList.push(emoji);
+        }
+      });
+
+      const pool = Array.from(new Set(recentList));
+      const sorted = pool.sort((a, b) => {
+        const countA = usageObj[a] || 0;
+        const countB = usageObj[b] || 0;
+        if (countA !== countB) return countB - countA;
+        return pool.indexOf(a) - pool.indexOf(b);
+      });
+
+      const updated = sorted.slice(0, 70);
+      localStorage.setItem("persistent_recent_emojis_v2", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("sync-recent-emojis"));
+    } catch (err) {
+      console.error("Error saving recent emojis:", err);
+    }
+  };
+
   // Chat message submission
   const sendMessageLocal = (emojiText?: string, isSticker: boolean = false) => {
     const textToSend = emojiText !== undefined ? emojiText : inputText;
     if (!textToSend.trim() && !isSticker) return;
+
+    // Instantly wipe typing indicator on submit
+    handleTypingPulse(false);
+    setMentionSearch(null);
+    setMentionCursorIndex(-1);
+
+    if (!isSticker && textToSend) {
+      extractAndSaveEmojis(textToSend);
+    }
+
+    const isInEmojiSection = showEmojiPicker && activeEmojiMode === "emoji";
+
+    if (isInEmojiSection) {
+      // If we are in large emoji pad and send emoji, collapse back to normal size emoji pad
+      setIsExpandedEmoji(false);
+      // Keep emoji picker open and do NOT refocus textarea (which would close emoji pad or pop up system keyboard)
+    } else {
+      // Keep focus on textarea so keyboard stays open on mobile when not in emoji picker
+      setTimeout(() => {
+        textareaRef.current?.focus();
+      }, 0);
+    }
 
     if (editingMessage && emojiText === undefined) {
       // Perform Message Edit rather than sending new
@@ -745,6 +1517,12 @@ export default function App() {
         .then(() => {
           setEditingMessage(null);
           setInputText("");
+          if (textareaRef.current) textareaRef.current.style.height = "auto";
+          if (!isInEmojiSection) {
+            setTimeout(() => {
+              textareaRef.current?.focus();
+            }, 30);
+          }
         })
         .catch((err) => console.error("Could not edit message:", err));
       return;
@@ -772,10 +1550,91 @@ export default function App() {
       .then(() => {
         if (emojiText === undefined) {
           setInputText("");
+          if (textareaRef.current) textareaRef.current.style.height = "auto";
         }
         setReplyingMessage(null);
+        if (!isInEmojiSection) {
+          setTimeout(() => {
+            textareaRef.current?.focus();
+          }, 30);
+        }
       })
       .catch((err) => console.error("Could not send msg:", err));
+  };
+
+  const sendDrawingLocal = (dataUrl: string, strokes: DrawingStroke[], drawnWidth?: number, drawnHeight?: number, initialStrokeCount?: number) => {
+    if (!groupSessionId || !userId) {
+      console.error("Cannot send drawing: missing group session or user ID.");
+      return;
+    }
+    handleTypingPulse(false);
+
+    const canvasWidth = drawnWidth || (isExpandedDraw ? 600 : 320);
+    const canvasHeight = drawnHeight || (isExpandedDraw ? 400 : 210);
+
+    if (editingDrawingMessageId) {
+      // In-place drawing edit update! Calculate the edit starting index
+      const editStartIdx = typeof initialStrokeCount === "number" && initialStrokeCount > 0 && initialStrokeCount < strokes.length
+        ? initialStrokeCount
+        : 0;
+
+      fetch("/api/group/message/edit-drawing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          groupSessionId,
+          userId,
+          messageId: editingDrawingMessageId,
+          newText: dataUrl,
+          drawingData: {
+            strokes,
+            width: canvasWidth,
+            height: canvasHeight,
+            isExpanded: isExpandedDraw,
+            editStartStrokeIndex: editStartIdx,
+          },
+        }),
+      })
+        .then((res) => res.json())
+        .then(() => {
+          setEditingDrawingMessageId(null);
+          setEditingStrokes(null);
+          setShowEmojiPicker(false);
+        })
+        .catch((err) => console.error("Could not edit drawing message:", err));
+      return;
+    }
+
+    fetch("/api/group/message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        groupSessionId,
+        senderId: userId,
+        text: dataUrl,
+        isDrawing: true,
+        drawingData: {
+          strokes,
+          width: canvasWidth,
+          height: canvasHeight,
+          isExpanded: isExpandedDraw,
+          editStartStrokeIndex: 0,
+        },
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || `Server returned ${res.status}`);
+        }
+        return res.json();
+      })
+      .then(() => {
+        setEditingStrokes(null);
+        setEditingDrawingMessageId(null);
+        setShowEmojiPicker(false);
+      })
+      .catch((err) => console.error("Could not send drawing:", err));
   };
 
   const deleteMessageLocal = (messageId: string) => {
@@ -837,26 +1696,101 @@ export default function App() {
     return customNames[mId] || defaultName;
   };
 
-  const getNicknameByReplyTo = (replyTo: { id: string; senderId?: string; senderName: string }) => {
-    if (replyTo.senderId) {
-      return customNames[replyTo.senderId] || replyTo.senderName;
+  const isMemberOnline = (mId: string): boolean => {
+    if (!groupState || !groupState.members) return false;
+    const member = groupState.members[mId];
+    if (!member) return false;
+    const reference = groupStateServerTime || Date.now();
+    return reference - member.lastActive <= 2200;
+  };
+
+  const getSeeingMotionNames = (): string[] => {
+    if (!groupState || !groupState.members) return [];
+    const referenceTime = groupStateServerTime || Date.now();
+    const membersList = Object.values(groupState.members) as Member[];
+    return membersList
+      .filter((m) => m.lastMotionSeenAt && referenceTime - m.lastMotionSeenAt <= 3000)
+      .map((m) => {
+        if (m.id === userId) return "You";
+        return customNames[m.id] || m.name || "Peer";
+      });
+  };
+
+  const getSeeingMotionGroups = (): { emoji: string; names: string[] }[] => {
+    if (!groupState || !groupState.members) return [];
+    const referenceTime = groupStateServerTime || Date.now();
+    const membersList = Object.values(groupState.members) as Member[];
+    const groups: { [emoji: string]: string[] } = {};
+    membersList
+      .filter((m) => m.lastMotionSeenAt && referenceTime - m.lastMotionSeenAt <= 3000)
+      .forEach((m) => {
+        const name = m.id === userId ? "You" : (customNames[m.id] || m.name || "Peer");
+        const emoji = m.lastMotionEmoji && m.lastMotionEmoji !== "true" ? m.lastMotionEmoji : "Motion";
+        if (!groups[emoji]) {
+          groups[emoji] = [];
+        }
+        groups[emoji].push(name);
+      });
+    return Object.entries(groups).map(([emoji, names]) => ({
+      emoji,
+      names,
+    }));
+  };
+
+  const formatLastSeen = (lastActive: number): string => {
+    if (!lastActive) return "never";
+    const now = groupStateServerTime || Date.now();
+    const diffMs = now - lastActive;
+    if (diffMs < 0) return "just now";
+    
+    const diffSecs = Math.floor(diffMs / 1000);
+    if (diffSecs < 60) {
+      if (diffSecs <= 1) return "just now";
+      return `${diffSecs}s ago`;
     }
-    // Fallback: match by senderName
-    if (groupState && groupState.members) {
+    
+    const diffMins = Math.floor(diffSecs / 60);
+    if (diffMins < 60) return `${diffMins}m ago`;
+    
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    
+    const diffDays = Math.floor(diffHours / 24);
+    return `${diffDays}d ago`;
+  };
+
+  const getNicknameByReplyTo = (replyTo: { id: string; senderId?: string; senderName: string }) => {
+    let name = replyTo.senderName;
+    let isMe = replyTo.senderId === userId;
+    if (replyTo.senderId) {
+      name = customNames[replyTo.senderId] || replyTo.senderName;
+    } else if (groupState && groupState.members) {
       const match = (Object.values(groupState.members) as any[]).find(
         (m: any) => m.name === replyTo.senderName
       );
-      if (match && customNames[(match as any).id]) {
-        return customNames[(match as any).id];
+      if (match) {
+        if (customNames[(match as any).id]) {
+          name = customNames[(match as any).id];
+        }
+        if ((match as any).id === userId) {
+          isMe = true;
+        }
       }
     }
-    return replyTo.senderName;
+    return isMe ? `${name} (YOU)` : name;
   };
 
-  const handleGoToOriginalMessage = (originalMsgId: string) => {
-    if (chatSearchQuery) {
-      setChatSearchQuery("");
+  const handleGoToOriginalMessage = (originalMsgId: string, keepSearchOpen = false, blinkTen = false) => {
+    if (!keepSearchOpen || blinkTen) {
+      if (chatSearchQuery) {
+        setChatSearchQuery("");
+      }
+      setShowSearchBar(false);
     }
+    
+    // Smooth navigation means we scroll away from the bottom; turn off "auto scroll down"
+    isAtBottomRef.current = false;
+    setIsReadingActive(false);
     
     // We retry searching the DOM element to support slower renders or pending layout calculations
     let attempts = 0;
@@ -865,9 +1799,12 @@ export default function App() {
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         setHighlightedMessageId(originalMsgId);
+        setIsTenBlinks(blinkTen);
+        const duration = blinkTen ? 4000 : 2500;
         setTimeout(() => {
           setHighlightedMessageId(null);
-        }, 2500);
+          setIsTenBlinks(false);
+        }, duration);
       } else if (attempts < 15) {
         attempts++;
         setTimeout(tryScroll, 40);
@@ -1041,7 +1978,15 @@ export default function App() {
         targetId,
         isAdmin: !currentAdmin,
       }),
-    });
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json();
+          alert(data.error || "Failed to update administrator role.");
+          return;
+        }
+      })
+      .catch((err) => console.error(err));
   };
 
   // Remove member action
@@ -1061,7 +2006,7 @@ export default function App() {
   // Computed Variables
   const listMembersArray = groupState ? (Object.values(groupState.members) as Member[]) : [];
   const isCreatorOfGroup = groupState?.creatorId === userId;
-  const isCurrentlyAdmin = myMember?.isAdmin || isCreatorOfGroup;
+  const isCurrentlyAdmin = myMember?.isAdmin || (groupState && groupState.members[userId]?.isAdmin) || isCreatorOfGroup;
   
   // Simulated Wi-Fi connections: we check if group has shared Wifis
   const activeWifiConnections = groupState?.wifis || [];
@@ -1087,6 +2032,8 @@ export default function App() {
       style={{ height: viewportHeight ? `${viewportHeight}px` : "100vh" }}
     >
       
+
+
       {/* 5-Second Security Alert Banner */}
       {lockNotification && !activeCallLocal && (
         <div className="absolute top-4 left-4 right-4 z-50 bg-gradient-to-r from-red-600 to-amber-600 text-white font-semibold text-xs py-3 px-4 rounded-xl shadow-2xl border border-white/10 animate-bounce flex items-center gap-2 max-w-md mx-auto justify-center">
@@ -1107,6 +2054,7 @@ export default function App() {
               </div>
               <div 
                 onClick={() => setShowWhoModal(true)}
+                data-trigger-who="true"
                 className="cursor-pointer hover:opacity-85 active:scale-95 transition-all text-left"
                 title="View Group Directory"
               >
@@ -1138,82 +2086,94 @@ export default function App() {
             )}
 
             {/* Quick Action Controls */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+              {/* Message Search Button */}
+              <button
+                onClick={() => {
+                  setShowSearchBar((prev) => {
+                    const val = !prev;
+                    if (!val) setChatSearchQuery("");
+                    return val;
+                  });
+                }}
+                className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer ${
+                  showSearchBar 
+                    ? "bg-amber-500/15 text-amber-500 border border-amber-500/25 animate-pulse" 
+                    : "text-zinc-300 hover:text-amber-500 hover:bg-zinc-900"
+                }`}
+                title="Search Messages"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+
+              {/* Group Directory Button */}
+              <button
+                onClick={() => setShowWhoModal(true)}
+                className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer ${
+                  showWhoModal
+                    ? "bg-amber-500/15 text-amber-500 border border-amber-500/25"
+                    : "text-zinc-300 hover:text-amber-500 hover:bg-zinc-900"
+                }`}
+                title="Who in Group / Directory"
+              >
+                <Users className="w-4 h-4" />
+              </button>
+
+              {/* Settings Button */}
+              <button
+                onClick={() => { setShowSettingsModal(true); setSettingsTab("wifi"); }}
+                className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer ${
+                  showSettingsModal
+                    ? "bg-amber-500/15 text-amber-500 border border-amber-500/25"
+                    : "text-zinc-300 hover:text-amber-500 hover:bg-zinc-900"
+                }`}
+                title="Group Settings & Wifi Tunnels"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+
+              {/* Phone Line Call Button */}
+              <button
+                onClick={initiateCallAction}
+                className="p-1.5 sm:p-2 hover:bg-zinc-900 text-zinc-300 hover:text-amber-500 rounded-lg transition-all cursor-pointer"
+                title="Start Audio/Video Line Call"
+              >
+                <Phone className="w-4 h-4" />
+              </button>
+
+
+
+              {/* Fullscreen Button */}
               <button
                 onClick={toggleFullscreen}
-                className="p-2 hover:bg-zinc-900 text-zinc-400 hover:text-amber-400 rounded-lg transition-all cursor-pointer mr-1"
+                className="p-1.5 sm:p-2 hover:bg-zinc-900 text-zinc-400 hover:text-amber-400 rounded-lg transition-all cursor-pointer"
                 title={isFullscreen ? "Exit Fullscreen (Chrome)" : "Enter Fullscreen (Chrome)"}
               >
                 {isFullscreen ? (
-                  <Minimize className="w-4.5 h-4.5" />
+                  <Minimize className="w-4 h-4" />
                 ) : (
-                  <Maximize className="w-4.5 h-4.5" />
+                  <Maximize className="w-4 h-4" />
                 )}
               </button>
-
-              <button
-                onClick={initiateCallAction}
-                className="p-2 hover:bg-zinc-900 text-zinc-300 hover:text-amber-400 rounded-lg transition-all cursor-pointer"
-                title="Start Audio/Video Line Call"
-              >
-                <Phone className="w-4.5 h-4.5" />
-              </button>
               
+              {/* Optional Three dots dropdown menu (kept for less frequent admin tasks like exit/delete group) */}
               <div className="relative">
                 <button
                   onClick={() => setShowThreeDots((p) => !p)}
-                  className="p-2 hover:bg-zinc-900 text-zinc-300 hover:text-white rounded-lg transition-all cursor-pointer"
+                  data-trigger-threedots="true"
+                  className="p-1.5 sm:p-2 hover:bg-zinc-900 text-zinc-300 hover:text-white rounded-lg transition-all cursor-pointer"
+                  title="More Options"
                 >
-                  <MoreVertical className="w-4.5 h-4.5" />
+                  <MoreVertical className="w-4 h-4" />
                 </button>
 
-                {/* Styled 3-Dots Dropdown menu */}
-                {showThreeDots && !activeCallLocal && (
-                  <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-zinc-950 border border-zinc-900 shadow-2xl z-40 py-1 font-medium text-xs">
-                    <button
-                      onClick={initiateCallAction}
-                      className="w-full text-left px-3 py-2 flex items-center gap-2 text-zinc-200 hover:bg-zinc-900 hover:text-white transition-all"
-                    >
-                      <Phone className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Start Call</span>
-                    </button>
-                    
-                    <button
-                      onClick={() => { setShowSettingsModal(true); setSettingsTab("wifi"); setShowThreeDots(false); }}
-                      className="w-full text-left px-3 py-2 flex items-center gap-2 text-zinc-200 hover:bg-zinc-900 hover:text-white transition-all"
-                    >
-                      <Settings className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Group Settings</span>
-                    </button>
-
-                    <button
-                      onClick={() => { setShowWhoModal(true); setShowThreeDots(false); }}
-                      className="w-full text-left px-3 py-2 flex items-center gap-2 text-zinc-200 hover:bg-zinc-900 hover:text-white transition-all"
-                    >
-                      <Users className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Who in Group ({listMembersArray.length})</span>
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setShowSearchBar((prev) => {
-                          const val = !prev;
-                          if (!val) setChatSearchQuery("");
-                          return val;
-                        });
-                        setShowThreeDots(false);
-                      }}
-                      className="w-full text-left px-3 py-2 flex items-center gap-2 text-zinc-200 hover:bg-zinc-900 hover:text-white transition-all border-t border-zinc-900/60"
-                      title="Slide open message search panel"
-                    >
-                      <Search className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>{showSearchBar ? "Hide Search Bar" : "Search Messages"}</span>
-                    </button>
-
+                {/* Styled 3-Dots Dropdown menu (compact) */}
+                {showThreeDots && (
+                  <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-zinc-950 border border-zinc-900 shadow-2xl z-40 py-1 font-medium text-xs modal-content">
                     {!groupState.isLocked && (
                       <button
                         onClick={() => { exitGroupAction(); setShowThreeDots(false); }}
-                        className="w-full text-left px-3 py-2 flex items-center gap-2 text-red-400 hover:bg-zinc-900 hover:text-red-300 transition-all border-t border-zinc-900/60"
+                        className="w-full text-left px-3 py-2 flex items-center gap-2 text-red-400 hover:bg-zinc-900 hover:text-red-300 transition-all"
                       >
                         <LogOut className="w-3.5 h-3.5" />
                         <span>Exit Group</span>
@@ -1240,76 +2200,61 @@ export default function App() {
             <div className="px-4 py-1.5 bg-amber-500/10 border-b border-amber-500/20 flex sm:hidden items-center justify-between text-[10px] font-mono text-amber-400 shrink-0">
               <span className="flex items-center gap-1.5">
                 <Wifi className="w-3.5 h-3.5" />
-                <span>Tunneling cellular bandwidth through shared Wi-Fi SSID ({topSsidShared.ssid})</span>
+                <span>Tunneling bandwidth through shared Wi-Fi SSID ({topSsidShared.ssid})</span>
               </span>
             </div>
           )}
 
-          {/* Local Text Search Bar */}
-          <AnimatePresence>
-            {showSearchBar && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.25, ease: "easeInOut" }}
-                className="overflow-hidden shrink-0"
+          {/* Chrome Notification permission authorization banner */}
+          {chromeNotificationPermission === "default" && (
+            <div className="px-4 py-2 bg-amber-500 text-black flex items-center justify-between text-[11px] font-semibold shrink-0 shadow-lg animate-in slide-in-from-top duration-300">
+              <span className="flex items-center gap-2">
+                <span className="text-sm">🔔</span>
+                <span className="font-sans leading-tight">Authorize Chrome notifications to instantly receive message alerts on your device when you're scrolled up, in settings, or backgrounded.</span>
+              </span>
+              <button
+                type="button"
+                onClick={requestChromeNotificationPermission}
+                className="px-3 py-1 bg-black text-white hover:bg-zinc-900 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer shadow shrink-0 ml-2"
               >
-                <div className="px-4 py-2 bg-zinc-950/70 border-b border-zinc-900 flex items-center justify-between gap-3">
-                  <div className="flex-1 max-w-md relative flex items-center">
-                    <Search className="absolute left-3 w-4 h-4 text-zinc-400" />
-                    <input
-                      type="text"
-                      value={chatSearchQuery}
-                      onChange={(e) => setChatSearchQuery(e.target.value)}
-                      placeholder="Search messages by content or sender..."
-                      className="w-full text-xs bg-zinc-900/50 border border-zinc-800/80 focus:border-amber-500/40 focus:ring-1 focus:ring-amber-500/20 outline-none rounded-xl pl-9 pr-8 py-1.5 text-zinc-100 placeholder-zinc-500 transition-all font-sans"
-                    />
-                    {chatSearchQuery && (
-                      <button
-                        onClick={() => setChatSearchQuery("")}
-                        className="absolute right-2.5 p-1 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg transition-all cursor-pointer border-0 bg-transparent flex items-center justify-center animate-scale-up"
-                        title="Clear search"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  {chatSearchQuery && (
-                    <div className="text-[10px] font-mono bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full shrink-0 animate-scale-up flex items-center">
-                      Found {filteredMessages.length} msg{filteredMessages.length !== 1 ? 's' : ''}
-                    </div>
-                  )}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                Enable
+              </button>
+            </div>
+          )}
 
-          {/* Messages Feed View */}
-          <main
-            ref={chatMainRef}
-            onScroll={(e) => {
-              const target = e.currentTarget;
-              const { scrollTop, scrollHeight, clientHeight } = target;
-              const atBottom = scrollHeight - scrollTop - clientHeight < 80;
-              isAtBottomRef.current = atBottom;
-            }}
-            className="flex-1 overflow-y-auto bg-[#030303] px-4 py-4 space-y-3.5"
-          >
-            {groupState.messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-6 bg-zinc-950/20 rounded-3xl border border-zinc-900/60 max-w-sm mx-auto">
-                <Radio className="w-10 h-10 text-amber-500/40 animate-pulse mb-3" />
-                <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-widest mb-1">Encrypted Room Sealed</h3>
-                <p className="text-xs text-zinc-500 leading-relaxed">No data records synced. Initiate chat messages below. All transactions remain completely ephemeral.</p>
-              </div>
-            ) : filteredMessages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-8 bg-zinc-950/20 rounded-3xl border border-zinc-900/60 max-w-sm mx-auto my-12 animate-scale-up">
-                <Search className="w-8 h-8 text-zinc-600 mb-3" />
-                <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1">No matches found</h3>
-                <p className="text-[11px] text-zinc-500 leading-relaxed max-w-[240px] mx-auto">We couldn't find any messages matching &ldquo;{chatSearchQuery}&rdquo;.</p>
-              </div>
-            ) : (
-              filteredMessages.map((msg) => {
+          {/* Main Chat and Sliding Search Panel container */}
+          <div className="flex-1 flex flex-row overflow-hidden relative">
+            {/* Messages Feed View */}
+            <main
+              ref={chatMainRef}
+              onClick={() => {
+                if (showEmojiPicker) {
+                  setShowEmojiPicker(false);
+                  setEditingStrokes(null);
+                  setEditingDrawingMessageId(null);
+                }
+              }}
+              onScroll={(e) => {
+                const target = e.currentTarget;
+                const { scrollTop, scrollHeight, clientHeight } = target;
+                const atBottom = scrollHeight - scrollTop - clientHeight < 85;
+                isAtBottomRef.current = atBottom;
+                setShowScrollDownBtn(!atBottom);
+                if (atBottom) {
+                  setUnreadCountSinceScrolledUp(0);
+                }
+                evaluateReadingStatus();
+              }}
+              className="flex-1 overflow-y-auto bg-[#030303] px-4 py-4 space-y-3.5"
+            >
+              {groupState.messages.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center p-6 bg-zinc-950/20 rounded-3xl border border-zinc-900/60 max-w-sm mx-auto">
+                  <Radio className="w-10 h-10 text-amber-500/40 animate-pulse mb-3" />
+                  <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-widest mb-1">Encrypted Room Sealed</h3>
+                  <p className="text-xs text-zinc-500 leading-relaxed">No data records synced. Initiate chat messages below. All transactions remain completely ephemeral.</p>
+                </div>
+              ) : (
+                groupState.messages.map((msg) => {
                 const isMyMessage = msg.senderId === userId;
                 const isSystem = msg.senderId === "system";
 
@@ -1319,6 +2264,72 @@ export default function App() {
                       <div className="bg-zinc-950 border border-zinc-900 rounded-full px-4 py-1 text-[10px] font-mono text-zinc-400 tracking-wide flex items-center gap-1.5">
                         <Info className="w-3.5 h-3.5 text-amber-500/60" />
                         <span>{msg.text}</span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (msg.isDrawing) {
+                  return (
+                    <div
+                      key={msg.id}
+                      id={`msg-${msg.id}`}
+                      className="w-full my-1 animate-fade-in relative select-none"
+                    >
+                      {/* Top right ... Draw Action button matching screenshot */}
+                      <div className="flex justify-end px-3 mb-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            openContextMessage(msg);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-black hover:bg-zinc-900 active:scale-90 text-white shadow-xl transition-all cursor-pointer flex items-center justify-center border border-zinc-800/80"
+                          title="Draw Action"
+                        >
+                          <div className="flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white block"></span>
+                            <span className="w-1.5 h-1.5 rounded-full bg-white block"></span>
+                            <span className="w-1.5 h-1.5 rounded-full bg-white block"></span>
+                          </div>
+                        </button>
+                      </div>
+
+                      {/* Drawing canvas area - full size exactly matching drawn canvas on transparent screen */}
+                      <div
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openContextMessage(msg);
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openContextMessage(msg);
+                        }}
+                        className="w-full flex items-center justify-center cursor-pointer"
+                      >
+                        <DrawingReplayCanvas
+                          key={`replay-${msg.id}-${msg.editedAt || 0}`}
+                          strokes={msg.drawingData?.strokes || []}
+                          staticDataUrl={msg.text}
+                          width={msg.drawingData?.width}
+                          height={msg.drawingData?.height}
+                          isExpanded={!!msg.drawingData?.isExpanded}
+                          editStartStrokeIndex={msg.drawingData?.editStartStrokeIndex || 0}
+                          speedMultiplier={drawingSpeedMap[msg.id] || 1}
+                          replayTriggerKey={replayTriggerMap[msg.id] || 0}
+                          onSpeedChange={(s) => setDrawingSpeedMap((prev) => ({ ...prev, [msg.id]: s }))}
+                          onEditDrawing={(strokes, isExp) => {
+                            setEditingDrawingMessageId(msg.id);
+                            setEditingStrokes(strokes);
+                            setIsExpandedDraw(!!isExp);
+                            setIsExpandedEmoji(false);
+                            setActiveEmojiMode("draw");
+                            setShowEmojiPicker(true);
+                          }}
+                        />
                       </div>
                     </div>
                   );
@@ -1334,18 +2345,6 @@ export default function App() {
                     onContextMenu={(e) => {
                       if (isSystem) return;
                       e.preventDefault();
-                      setContextMessage(msg);
-                      if (navigator.vibrate) {
-                        navigator.vibrate(40);
-                      }
-                    }}
-                    onDoubleClick={(e) => {
-                      if (isSystem) return;
-                      e.stopPropagation();
-                      setReplyingMessage(msg);
-                      if (navigator.vibrate) {
-                        navigator.vibrate(30);
-                      }
                     }}
                     onPointerDown={(e) => {
                       if (isSystem) return;
@@ -1420,6 +2419,19 @@ export default function App() {
                       </div>
                     )}
 
+                    {isMyMessage && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setContextMessage(msg);
+                        }}
+                        className="opacity-40 hover:opacity-100 text-zinc-500 hover:text-amber-500 p-1.5 rounded-lg hover:bg-zinc-900/50 transition-all cursor-pointer select-none self-center shrink-0 mr-1.5"
+                        title="Message Actions & Reactions"
+                      >
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
                     {!isMyMessage && (
                       <div 
                         onClick={(e) => {
@@ -1427,15 +2439,23 @@ export default function App() {
                           setInspectMemberId(msg.senderId);
                           setInspectEditNickname(customNames[msg.senderId] || "");
                         }}
-                        className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-xs font-mono font-bold text-zinc-400 cursor-pointer hover:bg-amber-500/10 hover:border-amber-500/30 transition-all shrink-0 animate-scale-up"
-                        title="Inspect Peer Node Terminal"
+                        className="cursor-pointer hover:scale-105 active:scale-95 transition-all shrink-0 animate-scale-up"
+                        title="Inspect Peer Node Terminal Log"
                       >
-                        📡
+                        <RenderUserAvatar 
+                          avatarUrl={groupState?.members[msg.senderId]?.avatarUrl} 
+                          name={customNames[msg.senderId] || msg.senderName} 
+                          sizeClassName="w-8 h-8" 
+                        />
                       </div>
                     )}
 
-                    <div className={`flex flex-col max-w-[70%] text-left p-1 rounded-xl transition-all duration-500 ${
-                      msg.id === highlightedMessageId ? "bg-amber-500/10 ring-1 ring-amber-500/30 scale-[1.01] px-2" : ""
+                    <div className={`flex flex-col max-w-[70%] text-left p-1 rounded-xl transition-all duration-500 relative ${
+                      msg.id === highlightedMessageId
+                        ? `bg-amber-500/15 ring-2 ring-amber-500/40 scale-[1.01] px-2 ${
+                            isTenBlinks ? "animate-blink-10" : "animate-blink-5"
+                          }`
+                        : ""
                     }`}>
                       <span 
                         onClick={(e) => {
@@ -1443,33 +2463,158 @@ export default function App() {
                           setInspectMemberId(msg.senderId);
                           setInspectEditNickname(customNames[msg.senderId] || "");
                         }}
-                        className="text-[10px] font-mono text-zinc-400 mb-0.5 truncate cursor-pointer hover:text-amber-400 hover:underline"
+                        className="text-[10px] font-mono text-zinc-400 mb-0.5 truncate cursor-pointer hover:text-amber-400 hover:underline flex items-center gap-1"
                         title="Inspect Node Device Specs & IP"
                       >
-                        {getRenderedLabel(msg.senderId, msg.senderName)}
+                        <span>{getRenderedLabel(msg.senderId, msg.senderName)}</span>
+                        {isMemberOnline(msg.senderId) ? (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0 shadow-[0_0_6px_#10b981]" title="Online / In Chat" />
+                        ) : (
+                          <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse shrink-0 opacity-70 shadow-[0_0_2px_#a1a1aa]" title="Offline" />
+                        )}
                       </span>
 
                       {/* Display Reply To Reference Header */}
-                      {msg.replyTo && (
+                      {(() => {
+                        if (!msg.replyTo) return null;
+                        const originalMsg = groupState?.messages?.find(m => m.id === msg.replyTo.id);
+                        if (!originalMsg) return null; // disappears if deleted!
+                        
+                        return (
+                          <div 
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleGoToOriginalMessage(msg.replyTo.id);
+                            }}
+                            className="mb-1 p-2 rounded-lg bg-zinc-950/70 border-l-2 border-amber-500/80 text-[10px] text-zinc-400 font-mono truncate max-w-full flex flex-col cursor-pointer hover:bg-amber-500/10 hover:text-zinc-200 transition-all"
+                            title="Click to go to original message"
+                          >
+                            <span className="text-amber-400 font-bold text-[9px] uppercase tracking-wider">
+                              {getNicknameByReplyTo(msg.replyTo)}
+                            </span>
+                            <span className="truncate opacity-80">
+                              {originalMsg.isEmojiSticker ? "🖼️ Blended Sticker" : originalMsg.text}
+                            </span>
+                          </div>
+                        );
+                      })()}
+
+                      {msg.isDrawing ? (
+                        <div 
+                          className="relative group select-none w-full max-w-[340px] sm:max-w-[420px] my-1"
+                          title="Drawing Message"
+                        >
+                          {/* 3 dots "Draw Action" button at top-right of drawing */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openContextMessage(msg);
+                            }}
+                            className={`absolute top-2 right-2 z-20 px-2.5 py-1.5 rounded-full bg-black/80 hover:bg-black/95 text-white border shadow-xl backdrop-blur-md transition-all active:scale-90 cursor-pointer flex items-center justify-center gap-1 ${
+                              playingDrawings[msg.id]
+                                ? "border-amber-500/50 animate-glow-pill shadow-[0_0_12px_rgba(245,158,11,0.25)]"
+                                : "border-white/20 hover:border-white/40"
+                            }`}
+                            title="Draw Action"
+                          >
+                            <div className="flex items-center gap-1 px-0.5">
+                              <span
+                                className={`w-[7px] h-[7px] rounded-full transition-all duration-300 ${
+                                  playingDrawings[msg.id] ? "animate-glow-dot-1" : "bg-white/85"
+                                }`}
+                              />
+                              <span
+                                className={`w-[7px] h-[7px] rounded-full transition-all duration-300 ${
+                                  playingDrawings[msg.id] ? "animate-glow-dot-2" : "bg-white/85"
+                                }`}
+                              />
+                              <span
+                                className={`w-[7px] h-[7px] rounded-full transition-all duration-300 ${
+                                  playingDrawings[msg.id] ? "animate-glow-dot-3" : "bg-white/85"
+                                }`}
+                              />
+                            </div>
+                          </button>
+
+                          {/* Direct click/tap on drawing also opens Draw Action menu */}
+                          <div
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openContextMessage(msg);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openContextMessage(msg);
+                            }}
+                            onTouchStart={(e) => {
+                              if (e.touches && e.touches[0]) {
+                                touchStartPosRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                              }
+                              longPressTriggeredRef.current = false;
+                              if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                              longPressTimerRef.current = setTimeout(() => {
+                                longPressTriggeredRef.current = true;
+                                openContextMessage(msg);
+                              }, 300);
+                            }}
+                            onTouchMove={(e) => {
+                              if (touchStartPosRef.current && e.touches && e.touches[0]) {
+                                const dx = Math.abs(e.touches[0].clientX - touchStartPosRef.current.x);
+                                const dy = Math.abs(e.touches[0].clientY - touchStartPosRef.current.y);
+                                if (dx > 10 || dy > 10) {
+                                  if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                                }
+                              }
+                            }}
+                            onTouchEnd={() => {
+                              if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                              if (longPressTriggeredRef.current) {
+                                modalOpenedTimeRef.current = Date.now();
+                              }
+                            }}
+                            className="cursor-pointer transition-all rounded-2xl overflow-hidden hover:ring-1 hover:ring-amber-500/40"
+                          >
+                            <DrawingReplayCanvas
+                              key={`replay-${msg.id}-${msg.editedAt || 0}`}
+                              strokes={msg.drawingData?.strokes}
+                              staticDataUrl={msg.text}
+                              width={msg.drawingData?.width || (msg.drawingData?.isExpanded ? 600 : 320)}
+                              height={msg.drawingData?.height || (msg.drawingData?.isExpanded ? 400 : 210)}
+                              isExpanded={!!msg.drawingData?.isExpanded}
+                              editStartStrokeIndex={msg.drawingData?.editStartStrokeIndex || 0}
+                              speedMultiplier={drawingSpeedMap[msg.id] || 1}
+                              replayTriggerKey={replayTriggerMap[msg.id] || 0}
+                              onPlayingChange={(isPlaying) => {
+                                setPlayingDrawings((prev) => {
+                                  if (prev[msg.id] === isPlaying) return prev;
+                                  return { ...prev, [msg.id]: isPlaying };
+                                });
+                              }}
+                              onSpeedChange={(s) => setDrawingSpeedMap(prev => ({ ...prev, [msg.id]: s }))}
+                              onEditDrawing={(strokes, isExp) => {
+                                setEditingDrawingMessageId(msg.id);
+                                setEditingStrokes(strokes);
+                                setIsExpandedDraw(!!isExp);
+                                setIsExpandedEmoji(false);
+                                setActiveEmojiMode("draw");
+                                setShowEmojiPicker(true);
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ) : msg.isEmojiSticker ? (
                         <div 
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (msg.replyTo) {
-                              handleGoToOriginalMessage(msg.replyTo.id);
-                            }
+                            openContextMessage(msg);
                           }}
-                          className="mb-1 p-2 rounded-lg bg-zinc-950/70 border-l-2 border-amber-500/80 text-[10px] text-zinc-400 font-mono truncate max-w-full flex flex-col cursor-pointer hover:bg-amber-500/10 hover:text-zinc-200 transition-all"
-                          title="Click to go to original message"
+                          className="relative group p-1.5 bg-zinc-950 rounded-2xl border border-zinc-900 max-w-[190px] shadow-lg cursor-pointer hover:border-amber-500/40 active:scale-[0.98] transition-all"
+                          title="Message Actions & Reactions"
                         >
-                          <span className="text-amber-400 font-bold text-[9px] uppercase tracking-wider">
-                            {getNicknameByReplyTo(msg.replyTo)}
-                          </span>
-                          <span className="truncate opacity-80">{msg.replyTo.isEmojiSticker ? "🖼️ Blended Sticker" : msg.replyTo.text}</span>
-                        </div>
-                      )}
-
-                      {msg.isEmojiSticker ? (
-                        <div className="relative group p-1.5 bg-zinc-950 rounded-2xl border border-zinc-900 max-w-[190px] shadow-lg">
                           <img
                             src={msg.text}
                             alt="Fused Sticker"
@@ -1486,63 +2631,97 @@ export default function App() {
                           messageId={msg.id}
                           groupSessionId={groupSessionId}
                           lastTappedAt={msg.lastTappedAt}
+                          members={groupState?.members}
+                          currentUserId={userId}
+                          groupStateServerTime={groupStateServerTime}
+                          customNames={customNames}
+                          onOpenContext={() => openContextMessage(msg)}
                         />
+                      ) : getPureEmojiCount(msg.text) >= 2 && getPureEmojiCount(msg.text) <= 6 ? (
+                        (() => {
+                          const count = getPureEmojiCount(msg.text);
+                          let sizeClass = "text-xl";
+                          if (count === 2) sizeClass = "text-5xl py-3 px-1";
+                          else if (count === 3) sizeClass = "text-4xl py-2.5 px-1";
+                          else if (count === 4) sizeClass = "text-3xl py-2 px-1";
+                          else if (count === 5) sizeClass = "text-2xl py-1.5 px-1";
+                          else if (count === 6) sizeClass = "text-xl py-1 px-1";
+
+                          return (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openContextMessage(msg);
+                              }}
+                              className={`leading-normal whitespace-pre-wrap select-none cursor-pointer hover:scale-105 active:scale-95 transition-all outline-none ${sizeClass}`}
+                              title="Message Actions & Reactions"
+                            >
+                              {msg.text}
+                            </div>
+                          );
+                        })()
                       ) : (
                         <div
-                          className={`px-3.5 py-2.5 text-xs rounded-2xl leading-relaxed whitespace-pre-wrap ${
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openContextMessage(msg);
+                          }}
+                          className={`px-3.5 py-2.5 text-xs rounded-2xl leading-relaxed whitespace-pre-wrap cursor-pointer hover:brightness-[1.12] active:scale-[0.98] transition-all ${
                             isMyMessage
                               ? "bg-amber-500 text-black font-medium rounded-tr-none shadow-md"
                               : "bg-zinc-900 text-zinc-200 rounded-tl-none border border-zinc-800/85 shadow-md"
                           }`}
+                          title="Message Actions & Reactions"
                         >
-                          {msg.text}
+                          {renderMessageTextWithMentions(msg.text, isMyMessage)}
                         </div>
                       )}
 
                       {/* Display Message Reactions list */}
                       {msg.reactions && Object.keys(msg.reactions).length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-1.5 leading-none">
+                        <div className="flex flex-wrap gap-1.5 mt-2 leading-none">
                           {Object.entries(msg.reactions).map(([emo, userIds]) => {
                             const list = userIds as string[];
                             const hasIReacted = list.includes(userId);
                             return (
-                              <button
+                              <motion.button
                                 key={emo}
+                                initial={{ scale: 0.6, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                transition={{ type: "spring", stiffness: 300, damping: 20 }}
+                                whileHover={{ scale: 1.15 }}
+                                whileTap={{ scale: 0.85 }}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   reactMessageLocal(msg.id, emo);
                                 }}
-                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] border transition-all cursor-pointer ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-all cursor-pointer select-none ${
                                   hasIReacted
-                                    ? "bg-amber-500/20 border-amber-500/50 text-amber-300 font-semibold"
-                                    : "bg-zinc-950/80 border-zinc-850 text-zinc-400 hover:text-white"
+                                    ? "bg-amber-500/25 border-amber-500/60 text-amber-300 font-bold"
+                                    : "bg-zinc-950/90 border-zinc-850 text-zinc-300 hover:text-white"
                                 }`}
                                 title={`Reacted by: ${list.map((id) => (groupState.members[id]?.name || "Peer")).join(", ")}`}
                               >
-                                <span>{emo}</span>
-                                <span className="text-[8px] font-mono opacity-80">{list.length}</span>
-                              </button>
+                                <motion.span
+                                  className="text-lg inline-block"
+                                  animate={{
+                                    scale: [1, 1.45, 0.82, 1.15, 1],
+                                    rotate: [0, -15, 15, -5, 5, 0]
+                                  }}
+                                  transition={{ duration: 0.65, ease: "easeOut" }}
+                                >
+                                  {emo}
+                                </motion.span>
+                                <span className="text-[10px] font-mono font-bold opacity-90">{list.length}</span>
+                              </motion.button>
                             );
                           })}
                         </div>
                       )}
+
+                      {/* Context menu popover removed from here and moved to a clean, global slide drawer on the downside of the screen */}
                       
-                      {/* Go to original SMS locator button */}
-                      {showSearchBar && chatSearchQuery.trim() !== "" && (
-                        <div className="mt-1">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleGoToOriginalMessage(msg.id);
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-[9px] font-mono text-amber-400 hover:bg-amber-500 hover:text-black transition-all cursor-pointer shadow-sm active:scale-95"
-                            title="Jump to original location in full chat history"
-                          >
-                            <MapPin className="w-2.5 h-2.5" />
-                            <span>Go to original SMS</span>
-                          </button>
-                        </div>
-                      )}
+
 
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-[8px] text-zinc-650 font-mono">
@@ -1553,7 +2732,13 @@ export default function App() {
                         {isMyMessage && (
                           <span className="inline-flex items-center">
                             {msg.seenBy && msg.seenBy.filter(id => id !== userId).length > 0 ? (
-                              <span className="text-amber-500 font-bold text-[9px] tracking-tighter" title={`Seen by: ${msg.seenBy.filter(id => id !== userId).map(id => groupState.members[id]?.name || "Peer").join(', ')}`}>✓✓ Seen</span>
+                              <button
+                                onClick={() => setSeenByMessageId(msg.id)}
+                                className="text-amber-500 font-bold text-[9px] tracking-tighter hover:underline cursor-pointer hover:text-amber-400 focus:outline-none border-0 bg-transparent p-0 flex items-center transition-all"
+                                title={`Seen by: ${msg.seenBy.filter(id => id !== userId).map(id => groupState.members[id]?.name || "Peer").join(', ')}. Click to view details.`}
+                              >
+                                ✓✓ Seen
+                              </button>
                             ) : (
                               <span className="text-zinc-650 text-[9px]" title="Sent (Unseen)">✓ Sent</span>
                             )}
@@ -1561,6 +2746,19 @@ export default function App() {
                         )}
                       </div>
                     </div>
+
+                    {!isMyMessage && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setContextMessage(msg);
+                        }}
+                        className="opacity-40 hover:opacity-100 text-zinc-500 hover:text-amber-500 p-1.5 rounded-lg hover:bg-zinc-900/50 transition-all cursor-pointer select-none self-center shrink-0 ml-1.5"
+                        title="Message Actions & Reactions"
+                      >
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -1568,16 +2766,190 @@ export default function App() {
             <div className="h-1" />
           </main>
 
-          {/* Active typing indicators panel */}
-          {activeTypingUsers.length > 0 && (
-            <div className="px-4 py-1.5 bg-zinc-950 text-[10px] font-mono text-amber-500/95 flex items-center gap-2 border-t border-zinc-900/80 animate-fade-in shrink-0">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-              </span>
-              <span>
-                {activeTypingUsers.map(u => customNames[u.id] || u.name).join(", ")} {activeTypingUsers.length === 1 ? "is" : "are"} typing...
-              </span>
+          {/* Scroll down button for moving to bottom of chat with unread count */}
+          {showScrollDownBtn && (
+            <button
+              onClick={() => {
+                scrollToBottom();
+                isAtBottomRef.current = true;
+                setShowScrollDownBtn(false);
+                setUnreadCountSinceScrolledUp(0);
+              }}
+              className="absolute bottom-5 right-6 z-25 flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black border border-amber-600 rounded-full shadow-2xl transition-all cursor-pointer font-bold select-none h-9 animate-bounce"
+              title="Go to messages finishing point"
+            >
+              <ArrowDown className="w-4 h-4 font-extrabold" />
+              {unreadCountSinceScrolledUp > 0 && (
+                <span className="bg-red-600 text-white text-[9.5px] px-1.5 py-0.5 rounded-full font-sans font-black leading-none">
+                  {unreadCountSinceScrolledUp}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Sliding Search Sidebar panel */}
+          <AnimatePresence>
+            {showSearchBar && (
+              <motion.div
+                initial={{ x: "100%", opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: "100%", opacity: 0 }}
+                transition={{ type: "spring", damping: 25, stiffness: 220 }}
+                className="absolute sm:relative right-0 top-0 bottom-0 w-full sm:w-[350px] border-l border-zinc-900 bg-zinc-950/95 sm:bg-zinc-950 flex flex-col z-30 shadow-2xl overflow-hidden modal-content"
+              >
+                {/* Sidebar Header */}
+                <div className="px-4 py-3 border-b border-zinc-900 flex items-center justify-between bg-zinc-950 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <Search className="w-4 h-4 text-amber-500 animate-pulse" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-250">
+                      Search Panel
+                    </span>
+                  </div>
+                  {/* Logo cross button for closing */}
+                  <button
+                    onClick={() => {
+                      setShowSearchBar(false);
+                      setChatSearchQuery("");
+                    }}
+                    className="p-1.5 hover:bg-zinc-900 text-zinc-450 hover:text-white rounded-lg transition-all cursor-pointer flex items-center justify-center border border-zinc-900 shadow"
+                    title="Close Search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Search Input Area */}
+                <div className="p-4 border-b border-zinc-900 bg-zinc-950/40 shrink-0">
+                   <div className="relative flex items-center">
+                     <Search className="absolute left-3 w-4 h-4 text-zinc-500" />
+                     <input
+                       type="text"
+                       value={chatSearchQuery}
+                       onChange={(e) => setChatSearchQuery(e.target.value)}
+                       placeholder="Search text or sender..."
+                       className="w-full text-xs bg-zinc-900/50 border border-zinc-800/80 focus:border-amber-500/40 focus:ring-1 focus:ring-amber-500/20 outline-none rounded-xl pl-9 pr-8 py-2 text-zinc-100 placeholder-zinc-500 transition-all font-sans"
+                       autoFocus
+                     />
+                     {chatSearchQuery && (
+                       <button
+                         onClick={() => setChatSearchQuery("")}
+                         className="absolute right-2.5 p-1 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 rounded-lg transition-all cursor-pointer border-0 bg-transparent flex items-center justify-center animate-scale-up"
+                         title="Clear search"
+                       >
+                         <X className="w-3.5 h-3.5" />
+                       </button>
+                     )}
+                   </div>
+
+                   {chatSearchQuery && (
+                     <div className="mt-2 text-[10px] font-mono text-zinc-400 flex items-center justify-between">
+                       <span>Search Results:</span>
+                       <span className="bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full animate-scale-up">
+                         Found {filteredMessages.length} msg{filteredMessages.length !== 1 ? 's' : ''}
+                       </span>
+                     </div>
+                   )}
+                </div>
+
+                {/* Search Results List */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin bg-black/40">
+                  {!chatSearchQuery ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center p-4">
+                      <Search className="w-8 h-8 text-zinc-750 mb-2" />
+                      <p className="text-[11px] text-zinc-500 max-w-[200px] leading-relaxed mx-auto">
+                        Enter keywords above to scan ephemeral room packet history.
+                      </p>
+                    </div>
+                  ) : filteredMessages.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center p-4">
+                      <Info className="w-8 h-8 text-zinc-700 mb-2" />
+                      <p className="text-[11px] text-zinc-500 max-w-[200px] leading-relaxed mx-auto">
+                        No packets match &ldquo;{chatSearchQuery}&rdquo;. Try another search term.
+                      </p>
+                    </div>
+                  ) : (
+                    filteredMessages.map((msg) => {
+                      const msgIndex = groupState.messages.findIndex(m => m.id === msg.id);
+                      const senderLabel = getRenderedLabel(msg.senderId, msg.senderName);
+
+                      return (
+                        <div
+                          key={msg.id}
+                          className="p-3 bg-zinc-950 border border-zinc-900 rounded-xl flex flex-col gap-2 hover:border-zinc-800 transition-all shadow-md text-left"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-mono text-amber-400 truncate max-w-[130px]" title={senderLabel}>
+                              {senderLabel}
+                            </span>
+                            <span className="text-[8px] font-mono text-zinc-500 shrink-0">
+                              {msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                            </span>
+                          </div>
+
+                          {/* Location details */}
+                          <div className="text-[9px] font-mono text-zinc-500 flex items-center gap-1.5 bg-zinc-900/60 px-2 py-1 rounded border border-white/5">
+                            <MapPin className="w-2.5 h-2.5 text-zinc-400 shrink-0" />
+                            <span className="truncate">Location: Msg #{msgIndex + 1} of {groupState.messages.length}</span>
+                          </div>
+
+                          {msg.isEmojiSticker ? (
+                            <div className="text-[11px] italic text-zinc-450 flex items-center gap-1.5">
+                              <span>🖼️ Blended Sticker</span>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-zinc-300 leading-relaxed font-sans line-clamp-3 select-text break-words">
+                              {msg.text}
+                            </p>
+                          )}
+
+                          {/* Jump to original message option */}
+                          <button
+                            onClick={() => {
+                              handleGoToOriginalMessage(msg.id, false, true);
+                            }}
+                            className="mt-1 w-full py-1.5 px-2 bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-bold tracking-wide rounded-lg flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer shadow-md"
+                          >
+                            <CornerUpLeft className="w-3.5 h-3.5 font-bold" />
+                            <span>Go to original message</span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+          {/* Active typing and seeing motion indicators panel */}
+          {(activeTypingUsers.length > 0 || getSeeingMotionNames().length > 0) && (
+            <div className="px-4 py-1.5 bg-zinc-950 text-[10px] font-mono text-zinc-400 flex flex-wrap items-center justify-start gap-x-6 gap-y-1.5 border-t border-zinc-900/80 animate-fade-in shrink-0">
+              {/* Typing area */}
+              {activeTypingUsers.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                  </span>
+                  <span className="text-amber-500 font-semibold">
+                    {activeTypingUsers.map(u => customNames[u.id] || u.name).join(", ")} {activeTypingUsers.length === 1 ? "is" : "are"} typing...
+                  </span>
+                </div>
+              )}
+
+              {/* Seeing Motion area */}
+              {getSeeingMotionGroups().map((group, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5 text-amber-500 animate-pulse shrink-0" />
+                  <span>
+                    <span className="text-zinc-500 font-bold uppercase tracking-widest text-[8.5px] mr-1">
+                      seeing '{group.emoji}' :
+                    </span>
+                    <span className="text-white font-bold">{group.names.join(", ")}</span>
+                  </span>
+                </div>
+              ))}
             </div>
           )}
 
@@ -1598,11 +2970,35 @@ export default function App() {
             </div>
           )}
 
+          {/* Actionable Mention Suggestions Overlays */}
+          {mentionMatches.length > 0 && (
+            <div className="px-4 py-2.5 bg-zinc-950/98 border-t border-zinc-900/90 flex flex-col gap-1.5 shrink-0 max-h-36 overflow-y-auto scrollbar-thin">
+              <span className="text-[8.5px] font-mono font-bold text-zinc-500 uppercase tracking-widest block mb-0.5">
+                Mention Chat Participants
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {mentionMatches.map((match) => (
+                  <button
+                    key={match.id}
+                    onMouseDown={(e) => {
+                      e.preventDefault(); // Prevents textarea losing selection/focus
+                    }}
+                    onClick={() => selectMention(match.id, match.name)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 bg-zinc-900 hover:bg-zinc-855 border border-zinc-800 text-[10.5px] text-zinc-300 hover:text-white rounded-xl transition-all cursor-pointer shadow-sm font-semibold hover:border-amber-500/30"
+                  >
+                    <span className="text-amber-500 font-mono font-bold">@</span>
+                    <span>{match.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Active Edit Banner panel */}
           {editingMessage && (
             <div className="px-4 py-2 bg-zinc-950 border-t border-zinc-900/80 flex items-center justify-between text-zinc-300 text-xs shrink-0 animate-fade-in">
               <div className="flex flex-col border-l-2 border-amber-500 pl-2">
-                <span className="text-amber-500 font-mono text-[9px] uppercase font-bold tracking-widest">Editing sms</span>
+                <span className="text-amber-500 font-mono text-[9px] uppercase font-bold tracking-widest">Editing message</span>
                 <span className="text-zinc-450 truncate text-[11px] max-w-[240px]">{editingMessage.text}</span>
               </div>
               <button
@@ -1615,87 +3011,595 @@ export default function App() {
             </div>
           )}
 
-          {/* Typing Action Drawer on Bottom */}
-          <footer className="p-3 bg-zinc-950 border-t border-zinc-900 flex items-end gap-2 relative shrink-0">
-            <div className="relative mb-0.5">
-              <button
-                onClick={() => setShowEmojiPicker((p) => !p)}
-                className={`p-2 rounded-lg transition-all cursor-pointer ${
-                  showEmojiPicker ? "bg-amber-500 text-black font-bold" : "hover:bg-zinc-900 text-amber-500 hover:text-amber-400"
-                }`}
-                title="Typing Emoji"
-              >
-                <Smile className="w-5 h-5" />
-              </button>
- 
-              {showEmojiPicker && !activeCallLocal && (
-                <div className="absolute bottom-12 left-0 z-50 animate-scale-up">
-                  <EmojiSelector
-                    onSelectEmoji={(em, isSticker) => {
-                      if (isSticker) {
-                        sendMessageLocal(em, true);
-                      } else {
-                        setInputText((prev) => prev + em);
-                      }
+          {/* Typing Action Drawer on Bottom (Space Bar + Emoji Keyboard Panel) */}
+          <footer className="bg-zinc-950 border-t border-zinc-900 flex flex-col shrink-0 w-full relative">
+            {/* Conditional space bar: Drawing controls when in Draw mode, standard typing bar otherwise */}
+            {showEmojiPicker && activeEmojiMode === "draw" ? (
+              <div id="drawing-toolbar-container" data-trigger-emoji="true" className="p-3 bg-zinc-950 flex items-center justify-between gap-2 relative w-full select-none">
+                {/* Left Side: Keyboard Button + 2 Circle Options */}
+                <div className="flex items-center gap-2 relative">
+                  {/* Keyboard Switch Button */}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowEmojiPicker(false);
+                      setTimeout(() => {
+                        textareaRef.current?.focus();
+                      }, 50);
                     }}
-                    onClose={() => setShowEmojiPicker(false)}
-                    onBackspace={() => {
-                      setInputText((prev) => {
-                        const symbols = Array.from(prev);
-                        if (symbols.length > 0) {
-                          symbols.pop();
-                          return symbols.join("");
-                        }
-                        return prev;
-                      });
-                    }}
-                  />
+                    className="p-2 rounded-xl transition-all cursor-pointer hover:bg-zinc-900 text-zinc-400 hover:text-white shrink-0"
+                    title="Open Text Keyboard"
+                  >
+                    <Keyboard className="w-5 h-5" />
+                  </button>
+
+                  {/* Pen Circle Option: Pen Tools Selector & Thickness */}
+                  <div className="relative">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        drawingCanvasRef.current?.handleUpperCircleTap();
+                      }}
+                      className={`w-9 h-9 rounded-full bg-zinc-900 border flex items-center justify-center text-base shadow-lg transition-all cursor-pointer active:scale-90 ${
+                        !drawingInfo.isShapeMode && drawingInfo.upperTapState > 0
+                          ? "border-amber-400 text-amber-300 ring-2 ring-amber-500/40 bg-zinc-800"
+                          : !drawingInfo.isShapeMode
+                          ? "border-amber-500/60 text-amber-300 ring-1 ring-amber-500/20 bg-zinc-850"
+                          : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                      }`}
+                      title={`Pen: ${drawingInfo.selectedPen || "Ball Pen"} (Tap circle: Pens Menu, 2nd tap selected pen: Thickness)`}
+                    >
+                      <DrawingToolIcon tool={drawingInfo.selectedPen || "ballpen"} color={drawingInfo.selectedColor} className="w-5 h-5" />
+                    </button>
+
+                    {/* Pens Menu Popover (Matching Uploaded Picture: Stand with Always-Visible Thickness Slider) */}
+                    {drawingInfo.upperTapState === 1 && (
+                      <div 
+                        className="absolute top-full left-0 mt-2.5 bg-[#D4D6E6] border border-[#B5B7CC] rounded-2xl p-3 shadow-[0_16px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl w-[315px] sm:w-[335px] animate-scale-up z-50 flex flex-col gap-2.5 select-none"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {/* Pointer Caret Tail attached to circle */}
+                        <div className="absolute -top-2 left-3.5 w-4 h-4 bg-[#D4D6E6] border-l border-t border-[#B5B7CC] rotate-45 pointer-events-none" />
+
+                        {/* Top Section: Pen Name + Thickness px reading + ALWAYS VISIBLE Thickness Adjuster Slider with Dot Preview */}
+                        <div className="flex flex-col gap-1 px-1">
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-[#414457]">
+                            <span className="tracking-wide text-[10px] uppercase font-bold text-[#2E3142]">
+                              {drawingInfo.activeToolDef?.name || "Pen"}
+                            </span>
+                            <span className="font-mono font-bold bg-[#BFC2D6] text-[#1E202B] px-1.5 py-0.5 rounded text-[9px] shadow-xs">
+                              {drawingInfo.activeThickness} px
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 py-0.5">
+                            {/* Slider Track */}
+                            <div className="flex-1 flex items-center relative">
+                              <input
+                                type="range"
+                                min={drawingInfo.activeToolDef?.minThickness || 1}
+                                max={drawingInfo.activeToolDef?.maxThickness || 40}
+                                value={drawingInfo.activeThickness}
+                                onChange={(e) => {
+                                  e.stopPropagation();
+                                  drawingCanvasRef.current?.setToolThickness(Number(e.target.value));
+                                }}
+                                className="w-full h-2 bg-[#A8AABF] rounded-lg appearance-none cursor-pointer accent-[#4F5268]"
+                              />
+                            </div>
+
+                            {/* Live Dot Preview Window */}
+                            <div 
+                              className="w-8 h-8 rounded-full bg-[#E5E6F0] border border-[#B9BBCF] flex items-center justify-center shrink-0 shadow-inner relative overflow-hidden"
+                              title={`Thickness: ${drawingInfo.activeThickness}px`}
+                            >
+                              <div 
+                                className="absolute inset-0 opacity-15"
+                                style={{
+                                  backgroundImage: "radial-gradient(#000 15%, transparent 16%)",
+                                  backgroundSize: "6px 6px"
+                                }}
+                              />
+                              <div
+                                className="rounded-full transition-all duration-75 shadow-sm relative z-10"
+                                style={{
+                                  width: `${Math.max(3, Math.min(drawingInfo.activeThickness * 0.9, 22))}px`,
+                                  height: `${Math.max(3, Math.min(drawingInfo.activeThickness * 0.9, 22))}px`,
+                                  backgroundColor: drawingInfo.selectedTool === "eraser" ? "#FFFFFF" : drawingInfo.selectedColor
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Bottom Section: Recessed Pen Holder Shelves Tray (Vertical standing pens) */}
+                        <div className="bg-[#C5C7DB] border border-[#B0B3C9] rounded-xl p-2 shadow-[inset_0_2px_6px_rgba(0,0,0,0.22)]">
+                          <div className="flex items-end justify-between gap-1 overflow-x-auto scrollbar-none py-1 px-0.5">
+                            {PEN_TOOLS.map((tool) => {
+                              const isSelected = drawingInfo.selectedTool === tool.id;
+                              return (
+                                <button
+                                  key={tool.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    drawingCanvasRef.current?.setSelectedTool(tool.id);
+                                    drawingCanvasRef.current?.setSelectedPen(tool.id);
+                                  }}
+                                  className={`flex flex-col items-center justify-end shrink-0 transition-all duration-150 cursor-pointer group relative p-0.5 rounded-lg ${
+                                    isSelected ? "-translate-y-2.5 scale-105" : "hover:-translate-y-1 opacity-90 hover:opacity-100"
+                                  }`}
+                                  title={tool.name}
+                                >
+                                  {/* Standing 3D Pen Graphic */}
+                                  <div className="w-7 h-20 sm:w-8 sm:h-22 flex items-center justify-center">
+                                    <StandingPenGraphic tool={tool.id} isSelected={isSelected} color={drawingInfo.selectedColor} className="w-full h-full drop-shadow-md" />
+                                  </div>
+
+                                  {/* Shelf Base Glow Indicator when Selected */}
+                                  {isSelected ? (
+                                    <div className="w-4 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b] mt-1" />
+                                  ) : (
+                                    <div className="w-4 h-1 rounded-full bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity mt-1" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Shapes Circle Option: 15 Shape Tools & Thickness (1px to 50px) */}
+                  <div className="relative">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        drawingCanvasRef.current?.handleShapeCircleTap();
+                      }}
+                      className={`w-9 h-9 rounded-full bg-zinc-900 border flex items-center justify-center text-base shadow-lg transition-all cursor-pointer active:scale-90 ${
+                        drawingInfo.isShapeMode || drawingInfo.shapeTapState > 0
+                          ? "border-amber-400 text-amber-300 ring-2 ring-amber-500/40 bg-zinc-800"
+                          : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                      }`}
+                      title={`Shape: ${drawingInfo.selectedShape || "Shapes"} (Tap to open Shapes menu, 1px to 50px)`}
+                    >
+                      <DrawingToolIcon tool={drawingInfo.selectedShape || "rectangle"} className="w-5 h-5" />
+                    </button>
+
+                    {/* Shapes Menu Popover (Matching Reference Photo) */}
+                    {drawingInfo.shapeTapState === 1 && (
+                      <div 
+                        className="absolute top-full left-0 mt-2.5 bg-[#181B22]/98 border border-zinc-700/80 rounded-2xl p-3 shadow-2xl backdrop-blur-xl w-[270px] animate-scale-up z-50 flex flex-col gap-2.5"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono font-bold text-zinc-300 uppercase tracking-wider pb-1 border-b border-zinc-700/60">
+                          <span>Shapes</span>
+                          <span className="text-amber-400 font-semibold">{drawingInfo.activeThickness}px</span>
+                        </div>
+
+                        {/* 4x4 Shapes Grid */}
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {SHAPE_TOOLS.map((tool) => {
+                            const isSelected = drawingInfo.selectedTool === tool.id;
+                            return (
+                              <button
+                                key={tool.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  drawingCanvasRef.current?.setSelectedTool(tool.id);
+                                  drawingCanvasRef.current?.setSelectedShape(tool.id);
+                                }}
+                                className={`flex items-center justify-center h-10 rounded-xl transition-all cursor-pointer relative ${
+                                  isSelected
+                                    ? "bg-zinc-700/90 border-2 border-amber-400 text-amber-300 shadow-md scale-105"
+                                    : "bg-zinc-800/80 hover:bg-zinc-750 text-zinc-300 border border-zinc-700/40"
+                                }`}
+                                title={tool.name}
+                              >
+                                <DrawingToolIcon tool={tool.id} className="w-5 h-5" />
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Divider line */}
+                        <div className="border-t border-zinc-700/60 my-0.5" />
+
+                        {/* Bottom Row: Dot Preview & 1px - 50px Thickness Slider */}
+                        <div className="flex items-center gap-3 pt-0.5">
+                          {/* Dot Thickness Preview */}
+                          <div className="w-9 h-9 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center shrink-0 relative">
+                            <div
+                              className="rounded-full transition-all duration-75"
+                              style={{
+                                width: `${Math.max(2, Math.min(drawingInfo.activeThickness * 0.5, 24))}px`,
+                                height: `${Math.max(2, Math.min(drawingInfo.activeThickness * 0.5, 24))}px`,
+                                backgroundColor: drawingInfo.selectedColor
+                              }}
+                            />
+                          </div>
+
+                          {/* Thickness Slider (1px to 50px) */}
+                          <div className="flex-1 flex flex-col gap-1">
+                            <div className="flex items-center justify-between text-[9px] font-mono text-zinc-400">
+                              <span>1px</span>
+                              <span className="text-amber-400 font-bold">{drawingInfo.activeThickness}px</span>
+                              <span>50px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={1}
+                              max={50}
+                              value={drawingInfo.activeThickness}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                const val = Number(e.target.value);
+                                drawingCanvasRef.current?.setToolThickness(val);
+                                drawingCanvasRef.current?.setShapeThickness(val);
+                              }}
+                              className="w-full accent-amber-500 cursor-pointer h-1.5 bg-zinc-700 rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Upside Pointer Tail attached to circle */}
+                        <div className="absolute -top-1.5 left-3.5 w-3 h-3 bg-[#181B22] border-l border-t border-zinc-700 rotate-45 pointer-events-none" />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Lower Circle Option: 16M Color Selector */}
+                  <div className="relative">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        drawingCanvasRef.current?.toggleColorPicker();
+                      }}
+                      className="w-9 h-9 rounded-full border-2 border-white/90 shadow-lg transition-all cursor-pointer active:scale-90 flex items-center justify-center hover:scale-105"
+                      style={{ backgroundColor: drawingInfo.selectedColor }}
+                      title="16 Million Color Picker"
+                    >
+                      {drawingInfo.isColorPickerOpen && <Check className="w-4 h-4 text-black drop-shadow-md stroke-[3]" />}
+                    </button>
+
+                    {/* Lower Circle Color Picker Popover */}
+                    {drawingInfo.isColorPickerOpen && (
+                      <div 
+                        className="absolute top-full left-0 mt-2.5 bg-zinc-950/95 border border-zinc-800 rounded-2xl p-3 shadow-2xl backdrop-blur-xl w-[230px] animate-scale-up z-50 flex flex-col gap-2.5"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono font-bold text-zinc-300 uppercase border-b border-zinc-800 pb-1.5">
+                          <span className="flex items-center gap-1.5">
+                            <Palette className="w-3.5 h-3.5 text-amber-400" />
+                            <span>16M Color Picker</span>
+                          </span>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              drawingCanvasRef.current?.setIsColorPickerOpen(false);
+                            }}
+                            className="text-zinc-500 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Presets */}
+                        <div className="grid grid-cols-8 gap-1">
+                          {PRESET_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                drawingCanvasRef.current?.setSelectedColor(c);
+                              }}
+                              className={`w-5 h-5 rounded-md border transition cursor-pointer active:scale-90 ${
+                                drawingInfo.selectedColor.toLowerCase() === c.toLowerCase()
+                                  ? "border-white ring-2 ring-amber-400 scale-110"
+                                  : "border-zinc-800 hover:border-zinc-500"
+                              }`}
+                              style={{ backgroundColor: c }}
+                            />
+                          ))}
+                        </div>
+
+                        {/* Spectrum Slider */}
+                        <div className="flex flex-col gap-1 mt-0.5">
+                          <span className="text-[9px] font-mono text-zinc-400">Spectrum:</span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="360"
+                            value={drawingInfo.hue}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              drawingCanvasRef.current?.setHue(Number(e.target.value));
+                            }}
+                            className="w-full h-3 rounded-lg appearance-none cursor-pointer"
+                            style={{
+                              background: "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)"
+                            }}
+                          />
+                        </div>
+
+                        {/* Native Color Hex Input */}
+                        <div className="flex items-center justify-between bg-zinc-900 p-1.5 rounded-xl border border-zinc-800">
+                          <span className="text-[10px] font-mono text-zinc-300 uppercase">Custom Hex:</span>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              value={drawingInfo.selectedColor.startsWith("#") ? drawingInfo.selectedColor : "#ffcc00"}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                drawingCanvasRef.current?.setSelectedColor(e.target.value);
+                              }}
+                              className="w-6 h-6 rounded-md border-0 bg-transparent cursor-pointer"
+                            />
+                            <span className="text-[9.5px] font-mono text-amber-400 font-bold uppercase">{drawingInfo.selectedColor}</span>
+                          </div>
+                        </div>
+
+                        {/* Upside Pointer Tail attached to circle */}
+                        <div className="absolute -top-1.5 left-3.5 w-3 h-3 bg-zinc-950 border-l border-t border-zinc-800 rotate-45 pointer-events-none" />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
 
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={inputText}
-              onChange={(e) => {
-                setInputText(e.target.value);
-                handleTypingPulse();
-                
-                // Auto-expand height within limit
-                e.target.style.height = "auto";
-                e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === " ") {
-                  e.preventDefault();
-                  const start = e.currentTarget.selectionStart;
-                  const end = e.currentTarget.selectionEnd;
-                  const value = e.currentTarget.value;
-                  const newValue = value.substring(0, start) + "\n" + value.substring(end);
-                  setInputText(newValue);
-                  
-                  // Reset cursor position to right after the inserted newline and update height
-                  setTimeout(() => {
-                    if (textareaRef.current) {
-                      textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 1;
-                      textareaRef.current.style.height = "auto";
-                      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+                {/* Center Controls: Undo, Redo, Delete */}
+                <div className="flex items-center gap-2 mx-auto">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      drawingCanvasRef.current?.undo();
+                    }}
+                    disabled={!drawingInfo.canUndo}
+                    className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 disabled:opacity-30 disabled:hover:bg-zinc-900 flex items-center justify-center border border-zinc-800 transition cursor-pointer active:scale-95"
+                    title="Undo Stroke"
+                  >
+                    <Undo className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      drawingCanvasRef.current?.redo();
+                    }}
+                    disabled={!drawingInfo.canRedo}
+                    className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 disabled:opacity-30 disabled:hover:bg-zinc-900 flex items-center justify-center border border-zinc-800 transition cursor-pointer active:scale-95"
+                    title="Redo Stroke"
+                  >
+                    <Redo className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      drawingCanvasRef.current?.clear();
+                    }}
+                    disabled={drawingInfo.canClear !== undefined ? !drawingInfo.canClear : !drawingInfo.hasStrokes}
+                    className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-red-950/50 hover:text-red-400 text-zinc-400 disabled:opacity-30 disabled:hover:bg-zinc-900 flex items-center justify-center border border-zinc-800 transition cursor-pointer active:scale-95"
+                    title={drawingInfo.isEditingExisting ? "Clear Newly Added Strokes" : "Delete / Clear Canvas"}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Right Side: Primary Send Button / Size Expand Toggle */}
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (drawingInfo.isEditingExisting) {
+                      if (drawingInfo.canSend) {
+                        drawingCanvasRef.current?.send();
+                      }
+                    } else if (drawingInfo.hasStrokes) {
+                      drawingCanvasRef.current?.send();
+                    } else {
+                      setIsExpandedDraw((prev) => !prev);
                     }
-                  }, 0);
-                }
-              }}
-              placeholder={editingMessage ? "Edit secure sms..." : "Send message securely..."}
-              className="flex-1 min-h-[38px] max-h-32 px-4 py-2.5 bg-zinc-900 text-white text-xs border border-zinc-850 focus:border-amber-500 focus:outline-none rounded-xl font-medium tracking-wide resize-none scrollbar-thin overflow-y-auto"
-            />
+                  }}
+                  disabled={drawingInfo.isEditingExisting && !drawingInfo.canSend}
+                  className={`px-5 py-2 ${
+                    drawingInfo.isEditingExisting && !drawingInfo.canSend
+                      ? "bg-amber-500/40 opacity-40 text-black/60 cursor-not-allowed"
+                      : "bg-amber-500 hover:bg-amber-400 text-black active:scale-95 cursor-pointer"
+                  } font-bold rounded-xl transition-all shadow-md flex items-center justify-center shrink-0 min-w-[64px] h-[38px] mb-0.5`}
+                  title={
+                    drawingInfo.isEditingExisting
+                      ? drawingInfo.canSend
+                        ? "Send Edited Drawing"
+                        : "Cannot Send: Please add changes to drawing"
+                      : drawingInfo.hasStrokes
+                      ? "Send Drawing"
+                      : isExpandedDraw
+                      ? "Collapse Drawing Canvas Pad"
+                      : "Expand Drawing Canvas Pad 1X"
+                  }
+                >
+                  {drawingInfo.isEditingExisting ? (
+                    <Send className="w-5 h-5" />
+                  ) : drawingInfo.hasStrokes ? (
+                    <Send className="w-5 h-5" />
+                  ) : isExpandedDraw ? (
+                    <ChevronDown className="w-6 h-6 stroke-[3]" />
+                  ) : (
+                    <ChevronUp className="w-6 h-6 stroke-[3]" />
+                  )}
+                </button>
+              </div>
+            ) : (
+              /* Standard Typing Space Bar */
+              <div className="p-3 bg-zinc-950 flex items-end gap-2 relative w-full">
+                <button
+                  onClick={() => {
+                    if (showEmojiPicker) {
+                      setShowEmojiPicker(false);
+                      setEditingStrokes(null);
+                      setEditingDrawingMessageId(null);
+                      setTimeout(() => {
+                        textareaRef.current?.focus();
+                      }, 50);
+                    } else {
+                      setEditingStrokes(null);
+                      setEditingDrawingMessageId(null);
+                      setShowEmojiPicker(true);
+                      textareaRef.current?.blur();
+                    }
+                  }}
+                  data-trigger-emoji="true"
+                  className="p-2 rounded-xl transition-all cursor-pointer mb-0.5 hover:bg-zinc-900 text-amber-500 hover:text-amber-400"
+                  title={showEmojiPicker ? "Open Keyboard" : "Typing Emoji"}
+                >
+                  {showEmojiPicker ? (
+                    <Keyboard className="w-5 h-5" />
+                  ) : (
+                    <Smile className="w-5 h-5" />
+                  )}
+                </button>
 
-            <button
-              onClick={() => sendMessageLocal()}
-              className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all shadow-md active:scale-95 cursor-pointer flex items-center justify-center shrink-0 min-w-[64px] h-[38px] mb-0.5"
-              title="Send Secure Message"
-            >
-              <Send className="w-5 h-5" />
-            </button>
+                <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={inputText}
+                  onFocus={() => {
+                    if (showEmojiPicker) {
+                      setShowEmojiPicker(false);
+                      setEditingStrokes(null);
+                      setEditingDrawingMessageId(null);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      sendMessageLocal();
+                    }
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setInputText(val);
+                    if (val.trim() === "") {
+                      handleTypingPulse(false);
+                    } else {
+                      handleTypingPulse(true);
+                    }
+                    extractAndSaveEmojis(val);
+                    
+                    // Track @ details for auto mention autocompletions
+                    const cursor = e.target.selectionStart;
+                    const textBeforeCursor = val.substring(0, cursor);
+                    const lastAtIndex = textBeforeCursor.lastIndexOf("@");
+                    if (lastAtIndex !== -1) {
+                      const textAfterAt = textBeforeCursor.substring(lastAtIndex + 1);
+                      if (!textAfterAt.includes(" ") && !textAfterAt.includes("\n")) {
+                        setMentionSearch(textAfterAt);
+                        setMentionCursorIndex(lastAtIndex);
+                      } else {
+                        setMentionSearch(null);
+                        setMentionCursorIndex(-1);
+                      }
+                    } else {
+                      setMentionSearch(null);
+                      setMentionCursorIndex(-1);
+                    }
+
+                    // Auto-expand height within limit
+                    e.target.style.height = "auto";
+                    e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+                  }}
+                  placeholder={editingMessage ? "Edit message..." : "Send message..."}
+                  className="flex-1 min-h-[38px] max-h-32 px-4 py-2.5 bg-zinc-900 text-white text-xs border border-zinc-855 focus:border-amber-500 focus:outline-none rounded-xl font-medium tracking-wide resize-none scrollbar-thin overflow-y-auto"
+                />
+
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (inputText.trim() !== "") {
+                      sendMessageLocal();
+                    } else if (showEmojiPicker && activeEmojiMode === "emoji") {
+                      setIsExpandedEmoji((prev) => !prev);
+                    }
+                  }}
+                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all shadow-md active:scale-95 cursor-pointer flex items-center justify-center shrink-0 min-w-[64px] h-[38px] mb-0.5"
+                  title={
+                    inputText.trim() !== ""
+                      ? "Send Secure Message"
+                      : isExpandedEmoji
+                      ? "Collapse Emoji Section"
+                      : "Expand Emoji Section 1X"
+                  }
+                >
+                  {inputText.trim() !== "" ? (
+                    <Send className="w-5 h-5" />
+                  ) : showEmojiPicker && activeEmojiMode === "emoji" ? (
+                    isExpandedEmoji ? (
+                      <ChevronDown className="w-6 h-6 stroke-[3]" />
+                    ) : (
+                      <ChevronUp className="w-6 h-6 stroke-[3]" />
+                    )
+                  ) : (
+                    <Send className="w-5 h-5" />
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* 2. Typing Emoji Section (Appears directly BELOW the Typing Space Bar) */}
+            {showEmojiPicker && (
+              <div className="w-full border-t border-zinc-900/90 animate-slide-up bg-[#0B0E14]">
+                <EmojiSelector
+                  initialEditingStrokes={editingStrokes || undefined}
+                  onModeChange={(mode) => {
+                    setActiveEmojiMode(mode);
+                    if (mode === "emoji" && editingStrokes) {
+                      setEditingStrokes(null);
+                      setEditingDrawingMessageId(null);
+                    }
+                  }}
+                  onCancelEdit={() => {
+                    setEditingStrokes(null);
+                    setEditingDrawingMessageId(null);
+                  }}
+                  drawingCanvasRef={drawingCanvasRef}
+                  onDrawingCanvasUpdate={handleDrawingCanvasUpdate}
+                  isExpanded={activeEmojiMode === "draw" ? isExpandedDraw : isExpandedEmoji}
+                  onSelectEmoji={(em, isSticker) => {
+                    if (isSticker) {
+                      sendMessageLocal(em, true);
+                    } else {
+                      setInputText((prev) => prev + em);
+                    }
+                  }}
+                  onSendDrawing={(dataUrl, strokes, drawnWidth, drawnHeight, initialStrokeCount) => {
+                    sendDrawingLocal(dataUrl, strokes, drawnWidth, drawnHeight, initialStrokeCount);
+                  }}
+                  onClose={() => {
+                    setEditingStrokes(null);
+                    setEditingDrawingMessageId(null);
+                    setShowEmojiPicker(false);
+                  }}
+                  onBackspace={() => {
+                    setInputText((prev) => {
+                      const symbols = Array.from(prev);
+                      if (symbols.length > 0) {
+                        symbols.pop();
+                        return symbols.join("");
+                      }
+                      return prev;
+                    });
+                  }}
+                />
+              </div>
+            )}
           </footer>
 
         </div>
@@ -1824,7 +3728,7 @@ export default function App() {
       {/* 3. Settingsmini slide open middle of the screen */}
       {showSettingsModal && groupState && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left">
+          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left modal-content">
             <button
               onClick={() => setShowSettingsModal(false)}
               className="absolute top-4 right-4 text-zinc-400 hover:text-white hover:bg-zinc-900 p-1.5 rounded-lg transition-all cursor-pointer"
@@ -1839,28 +3743,31 @@ export default function App() {
                 className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
                   settingsTab === "wifi" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
+                title="Wi-Fi Router Sharing settings"
               >
-                📡 Wi-Fi Share
+                📡 Wi-Fi
               </button>
               <button
                 onClick={() => setSettingsTab("lock")}
                 className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
                   settingsTab === "lock" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
+                title="Lock or Unlock Group Room"
               >
-                🔒 Group Lock
+                🔒 Lock
               </button>
               <button
-                onClick={() => setSettingsTab("overlay")}
+                onClick={() => setSettingsTab("dp")}
                 className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
-                  settingsTab === "overlay" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
+                  settingsTab === "dp" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
+                title="Manage Display Picture (DP)"
               >
-                🔔 Call Overlay
+                🖼️ DP
               </button>
             </div>
 
-            {settingsTab === "wifi" ? (
+            {settingsTab === "wifi" && (
               <div className="space-y-3.5">
                 <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
                   <Wifi className="w-4 h-4 text-amber-500" /> Share Local Wi-Fi Connection
@@ -1899,8 +3806,10 @@ export default function App() {
                   </button>
                 </form>
               </div>
-            ) : settingsTab === "lock" ? (
-              <div className="space-y-3.5">
+            )}
+
+            {settingsTab === "lock" && (
+              <div className="space-y-3.5 animate-fade-in">
                 {groupState.isLocked ? (
                   <>
                     <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
@@ -1972,48 +3881,163 @@ export default function App() {
                     )}
                   </>
                 )}
+
+                <div className="pt-3 border-t border-zinc-900 mt-2 space-y-2">
+                  <h4 className="text-[10px] font-bold text-zinc-300 uppercase tracking-widest flex items-center gap-1.5">
+                    🌐 Browser Push Notifications
+                  </h4>
+                  <p className="text-[10px] text-zinc-400 leading-normal font-mono">
+                    Receive instant system push alerts when a new message arrives while you are scrolled up, on other slides/menus, or if the chat tab is in the background.
+                  </p>
+                  <div className="flex items-center justify-between bg-zinc-900/40 p-2.5 rounded-xl border border-zinc-900">
+                    <div className="flex flex-col">
+                      <span className="text-[9px] font-mono uppercase tracking-wider text-zinc-500">System Permission:</span>
+                      <span className={`text-[10px] font-bold font-mono uppercase ${
+                        chromeNotificationPermission === "granted" ? "text-emerald-500" :
+                        chromeNotificationPermission === "denied" ? "text-red-500" : "text-amber-500"
+                      }`}>
+                        {chromeNotificationPermission === "granted" ? "✓ Authorized" :
+                         chromeNotificationPermission === "denied" ? "✗ Blocked by Browser" : "⚡ Ready to Connect"}
+                      </span>
+                    </div>
+                    {chromeNotificationPermission !== "granted" ? (
+                      <button
+                        type="button"
+                        onClick={requestChromeNotificationPermission}
+                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
+                      >
+                        Authorize Alerts
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            new Notification("System Alert Active", {
+                              body: "Test notification complete! Alerts are fully operational.",
+                              icon: "/favicon.ico",
+                            });
+                          } catch (e) {
+                            alert("Notification sent! (Please make sure Chrome allows notifications for this site)");
+                          }
+                        }}
+                        className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer border border-zinc-700"
+                      >
+                        Test Alert
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            ) : (
-              <div className="space-y-3.5">
+            )}
+
+            {settingsTab === "dp" && (
+              <div className="space-y-3.5 animate-fade-in text-left">
                 <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
-                  <span className="text-amber-500 text-sm">🔔</span> SMS Overlay Notification
+                  <User className="w-4 h-4 text-amber-500" /> Member Identity / DP Settings
                 </h3>
                 <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
-                  Configure the visual intensity of the temporary SMS overlay popup when active inside a video or voice call (Max 75%).
+                  Personalize your terminal connection with a signature privacy chip design or upload a custom image.
                 </p>
 
-                <div className="space-y-3 bg-zinc-900/60 p-4 rounded-xl border border-zinc-850">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Current Intensity</span>
-                    <span className="text-xs font-bold text-amber-500 font-mono bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-md">
-                      {callNotificationIntensity}%
+                {/* Profile Overview */}
+                <div className="bg-zinc-905 border border-zinc-900 p-3 rounded-xl flex items-center gap-3">
+                  <div className="relative">
+                    <RenderUserAvatar 
+                      avatarUrl={myMember?.avatarUrl || localStorage.getItem("pg_chat_myAvatar") || undefined} 
+                      name={customNames[userId] || myMember?.name || "Terminal Station"} 
+                      sizeClassName="w-14 h-14" 
+                    />
+                    <span className="absolute -bottom-1 -right-1 bg-amber-500 text-black text-[8px] font-mono font-bold px-1 rounded uppercase tracking-wider leading-none py-0.5">
+                      Active
                     </span>
                   </div>
-
-                  <div className="space-y-1">
-                    <input
-                      type="range"
-                      min="10"
-                      max="75"
-                      value={callNotificationIntensity}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value, 10);
-                        setCallNotificationIntensity(val);
-                        localStorage.setItem("call_notification_intensity", String(val));
-                        window.dispatchEvent(new CustomEvent("call-notification-intensity-changed"));
-                      }}
-                      className="w-full accent-amber-500 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer"
-                    />
-                    <div className="flex justify-between text-[9px] text-zinc-500 font-mono">
-                      <span>10% (Dim)</span>
-                      <span>40% (Default)</span>
-                      <span>75% (Maximum)</span>
-                    </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-zinc-200 uppercase tracking-wider truncate max-w-[180px]">
+                      {myMember?.name || "Anonymous Node"}
+                    </h4>
+                    <p className="text-[9px] text-zinc-500 font-mono font-bold">
+                      ID: {userId}
+                    </p>
+                    <p className="text-[9px] text-amber-500 font-mono">
+                      Device: {myMember?.deviceType || "mobile"}
+                    </p>
                   </div>
                 </div>
 
-                <div className="p-3 bg-amber-950/20 border border-amber-900/30 rounded-xl text-[10px] text-amber-400 font-mono leading-relaxed">
-                  💡 IN-CALL SMS: Incoming texts show for 3 seconds in the top-left corner of the call feed using your selected overlay intensity.
+                {/* Preset Options */}
+                <div className="space-y-1.5">
+                  <label className="text-[9px] font-mono tracking-wider uppercase text-zinc-400 block">Preset System Artifacts</label>
+                  <button
+                    onClick={async () => {
+                      localStorage.setItem("pg_chat_myAvatar", "default_chip");
+                      if (groupSessionId && userId) {
+                        try {
+                          const res = await fetch("/api/group/update-member", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              groupSessionId,
+                              userId,
+                              avatarUrl: "default_chip"
+                            })
+                          });
+                          if (res.ok) {
+                            const data = await res.json();
+                            if (data.member) {
+                              setMyMember(data.member);
+                            }
+                          }
+                        } catch (e) {
+                          console.error(e);
+                        }
+                      }
+                    }}
+                    className="w-full p-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 hover:border-amber-500/30 rounded-xl text-left flex items-center gap-2.5 transition-all cursor-pointer focus:outline-none"
+                  >
+                    <RenderUserAvatar avatarUrl="default_chip" name="Default" sizeClassName="w-7 h-7" />
+                    <div>
+                      <span className="text-[10px] text-zinc-200 font-mono block">Signature Privacy Chip</span>
+                      <span className="text-[8px] text-zinc-500 font-mono">The premium microchip branding you uploaded</span>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Drag-and-drop Image Uploader */}
+                <div className="space-y-1.5">
+                  <label className="text-[9px] font-mono tracking-wider uppercase text-zinc-400 block">Upload Custom Display Picture (DP)</label>
+                  
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); setDpDragOver(true); }}
+                    onDragLeave={() => setDpDragOver(false)}
+                    onDrop={async (e) => {
+                      e.preventDefault();
+                      setDpDragOver(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) handleAvatarImgUpload(file);
+                    }}
+                    onClick={() => document.getElementById("avatar-file-input")?.click()}
+                    className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-1.5 ${
+                      dpDragOver
+                        ? "border-amber-500 bg-amber-500/10"
+                        : "border-zinc-800 hover:border-amber-500/30 bg-zinc-900/40 hover:bg-zinc-900/60"
+                    }`}
+                  >
+                    <Upload className="w-5 h-5 text-zinc-500" />
+                    <span className="text-[10px] text-zinc-300 font-mono">Drag & Drop PNG file or Click to select</span>
+                    <span className="text-[8px] text-zinc-600 font-mono uppercase tracking-wider">Supports: PNG, JPG, WEBP (Max 2MB)</span>
+                  </div>
+
+                  <input
+                    id="avatar-file-input"
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleAvatarImgUpload(file);
+                    }}
+                    className="hidden"
+                  />
                 </div>
               </div>
             )}
@@ -2022,9 +4046,9 @@ export default function App() {
       )}
 
       {/* 4. Who's in the Group Directory List Modal Screen */}
-      {showWhoModal && !activeCallLocal && groupState && (
+      {showWhoModal && groupState && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left">
+          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left modal-content">
             <button
               onClick={() => setShowWhoModal(false)}
               className="absolute top-4 right-4 text-zinc-400 hover:text-white hover:bg-zinc-900 p-1.5 rounded-lg transition-all cursor-pointer"
@@ -2033,15 +4057,16 @@ export default function App() {
             </button>
 
             <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest mb-1 flex items-center gap-2">
-              <Users className="w-4 h-4 text-amber-500" /> Group Directory ({listMembersArray.length})
+              <Users className="w-4 h-4 text-amber-500" /> Group Info & Directory ({listMembersArray.length})
             </h3>
             <p className="text-[10px] text-zinc-500 mb-4 font-mono">
-              Press any node row below to inspect its live simulated terminal, device details, and customize nicknames.
+              Inspect any node row below to view device details, custom nicknames, and online/offline tracking.
             </p>
 
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {listMembersArray.map((m) => {
                 const isCreatorNode = m.id === groupState.creatorId;
+                const isOnline = isMemberOnline(m.id);
                 return (
                   <div
                     key={m.id}
@@ -2052,16 +4077,31 @@ export default function App() {
                     }}
                   >
                     <div className="flex items-center gap-2 text-left truncate">
-                      <div className="w-7 h-7 rounded bg-zinc-800 text-xs font-mono font-bold flex items-center justify-center text-amber-500">
-                        #
-                      </div>
+                      <RenderUserAvatar 
+                        avatarUrl={m.avatarUrl} 
+                        name={customNames[m.id] || m.name} 
+                        sizeClassName="w-7 h-7" 
+                      />
                       <div className="truncate">
-                        <p className="text-xs font-semibold text-zinc-200 truncate">
-                          {getRenderedLabel(m.id, m.name)}
+                        <p className="text-xs font-semibold text-zinc-200 truncate flex items-center gap-1.5">
+                          <span>{getRenderedLabel(m.id, m.name)}</span>
+                          {isOnline ? (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0 shadow-[0_0_6px_#10b981]" title="Online / In Chat" />
+                          ) : (
+                            <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse shrink-0 opacity-70 shadow-[0_0_2px_#a1a1aa]" title="Offline" />
+                          )}
                         </p>
-                        <span className="text-[9px] font-mono text-zinc-500">
-                          ID: {m.id}
-                        </span>
+                        <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
+                          <span>ID: {m.id}</span>
+                          {!isOnline && m.lastActive && (
+                            <>
+                              <span className="text-zinc-700 font-bold">•</span>
+                              <span className="text-zinc-400 text-[8.5px]" title={new Date(m.lastActive).toLocaleString()}>
+                                last seen {formatLastSeen(m.lastActive)}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -2077,36 +4117,31 @@ export default function App() {
                         </span>
                       ) : null}
 
-                      {/* Creator options to set admins and remove members */}
-                      {isCreatorOfGroup && m.id !== userId && (
+                      {/* Creator or Admin options to set admins and remove members */}
+                      {isCurrentlyAdmin && m.id !== userId && !isCreatorNode && (
                         <div className="flex items-center gap-1">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handlePromoteAdmin(m.id, m.isAdmin); }}
-                            className={`p-1 rounded text-[9px] font-bold ${m.isAdmin ? "hover:bg-red-900/10 text-red-400" : "hover:bg-emerald-900/10 text-emerald-400"} cursor-pointer`}
-                            title={m.isAdmin ? "Revoke Admin Status" : "Promote to Admin"}
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                          </button>
+                          {/* Only Group Creator can promote / demote administrators */}
+                          {isCreatorOfGroup && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handlePromoteAdmin(m.id, m.isAdmin); }}
+                              className={`p-1 rounded text-[9px] font-bold ${m.isAdmin ? "hover:bg-red-900/10 text-red-400" : "hover:bg-emerald-950/10 text-emerald-400"} cursor-pointer`}
+                              title={m.isAdmin ? "Revoke Admin Status" : "Promote to Admin"}
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleKickMember(m.id); }}
-                            className="p-1 hover:bg-red-900/20 text-red-500 rounded cursor-pointer animate-pulse"
-                            title="Remove Member"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                          </button>
+                          {/* Admins can kick standard members, Creator can kick anyone (including admins) */}
+                          {(!m.isAdmin || isCreatorOfGroup) && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handleKickMember(m.id); }}
+                              className="p-1 hover:bg-red-900/20 text-red-500 rounded cursor-pointer"
+                              title="Remove Member"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
-                      )}
-
-                      {/* Admins can kick standard members as well (creators are protected) */}
-                      {!isCreatorNode && isCurrentlyAdmin && !isCreatorOfGroup && m.id !== userId && !m.isAdmin && (
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleKickMember(m.id); }}
-                          className="p-1 hover:bg-red-900/20 text-red-500 rounded cursor-pointer"
-                          title="Remove Member"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                        </button>
                       )}
                     </div>
                   </div>
@@ -2117,8 +4152,173 @@ export default function App() {
         </div>
       )}
 
+      {/* 4.5. Message Read Receipts Modal Screen */}
+      {seenByMessageId && groupState && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left animate-in fade-in zoom-in-95 duration-150 modal-content">
+            <button
+              onClick={() => {
+                setSeenByMessageId(null);
+                setReadReceiptsActiveTab("all");
+              }}
+              className="absolute top-4 right-4 text-zinc-400 hover:text-white hover:bg-zinc-900 p-1.5 rounded-lg transition-all cursor-pointer"
+            >
+              <X className="w-4.5 h-4.5" />
+            </button>
+            
+            <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest mb-1 flex items-center gap-2">
+              <Eye className="w-4 h-4 text-amber-500 animate-pulse" /> Message Status
+            </h3>
+            <p className="text-[10px] text-zinc-500 mb-4 font-mono">
+              Track delivery and read receipts for this message.
+            </p>
+
+            {/* Message Snippet Box */}
+            {(() => {
+              const msg = groupState.messages.find(m => m.id === seenByMessageId);
+              if (!msg) return null;
+              return (
+                <div className="mb-4 p-3 bg-zinc-900/40 rounded-xl border border-zinc-900 flex flex-col gap-1">
+                  <span className="text-[10px] text-zinc-500 font-mono uppercase tracking-wider">Sent:</span>
+                  <div className="text-xs text-zinc-300 font-mono line-clamp-2 italic break-all">
+                    "{msg.text}"
+                  </div>
+                  <span className="text-[8px] text-zinc-650 font-mono mt-1">
+                    {new Date(msg.timestamp).toLocaleString()}
+                  </span>
+                </div>
+              );
+            })()}
+
+            {/* Receipts Status Tabs Selector */}
+            {(() => {
+              const msg = groupState.messages.find(m => m.id === seenByMessageId);
+              if (!msg) return null;
+              
+              // Recipients are all group members except the sender of this message
+              const recs = Object.values(groupState.members)
+                .filter((m: any) => m.id !== msg.senderId)
+                .map((m: any) => ({
+                  ...m,
+                  hasSeen: msg.seenBy ? msg.seenBy.includes(m.id) : false,
+                }));
+                
+              const seenCount = recs.filter(r => r.hasSeen).length;
+              const sentCount = recs.filter(r => !r.hasSeen).length;
+
+              return (
+                <>
+                  <div className="grid grid-cols-3 gap-1 bg-zinc-900/80 p-1 rounded-xl mb-3 text-[10px] font-semibold border border-zinc-850/60">
+                    <button
+                      onClick={() => setReadReceiptsActiveTab("all")}
+                      className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                        readReceiptsActiveTab === "all" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      All ({recs.length})
+                    </button>
+                    <button
+                      onClick={() => setReadReceiptsActiveTab("seen")}
+                      className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                        readReceiptsActiveTab === "seen" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      Seen ({seenCount})
+                    </button>
+                    <button
+                      onClick={() => setReadReceiptsActiveTab("sent")}
+                      className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                        readReceiptsActiveTab === "sent" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      Sent ({sentCount})
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {(() => {
+                      const list = recs.filter(r => {
+                        if (readReceiptsActiveTab === "seen") return r.hasSeen;
+                        if (readReceiptsActiveTab === "sent") return !r.hasSeen;
+                        return true;
+                      });
+
+                      if (list.length === 0) {
+                        return (
+                          <div className="text-center py-6 text-zinc-500 text-xs font-mono">
+                            {readReceiptsActiveTab === "seen" && "No one has seen this message yet."}
+                            {readReceiptsActiveTab === "sent" && "Everyone in the group has seen this message!"}
+                            {readReceiptsActiveTab === "all" && "No other participants in this group."}
+                          </div>
+                        );
+                      }
+
+                      return list.map((m) => {
+                        const isOnline = isMemberOnline(m.id);
+                        return (
+                          <div
+                            key={m.id}
+                            className="flex items-center justify-between p-2.5 bg-zinc-900/60 rounded-xl border border-zinc-850 hover:bg-zinc-900 transition-all cursor-pointer"
+                            onClick={() => {
+                              setSeenByMessageId(null);
+                              setInspectMemberId(m.id);
+                              setInspectEditNickname(customNames[m.id] || "");
+                            }}
+                          >
+                            <div className="flex items-center gap-2 text-left truncate">
+                              <div className={`w-7 h-7 rounded text-xs font-mono font-bold flex items-center justify-center border ${
+                                m.hasSeen 
+                                  ? "bg-amber-500/10 text-amber-500 border-amber-500/10" 
+                                  : "bg-zinc-800/20 text-zinc-500 border-zinc-805"
+                              }`}>
+                                {m.hasSeen ? <Eye className="w-3.5 h-3.5" /> : <span className="font-sans text-xs">✓</span>}
+                              </div>
+                              <div className="truncate">
+                                <p className="text-xs font-semibold text-zinc-200 truncate flex items-center gap-1.5">
+                                  <span>{getRenderedLabel(m.id, m.name)}</span>
+                                  {isOnline ? (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0 shadow-[0_0_6px_#10b981]" title="Online / In Chat" />
+                                  ) : (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse shrink-0 opacity-70 shadow-[0_0_2px_#a1a1aa]" title="Offline" />
+                                  )}
+                                </p>
+                                <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
+                                  <span>ID: {m.id}</span>
+                                  {!isOnline && m.lastActive && (
+                                    <>
+                                      <span className="text-zinc-700 font-bold">•</span>
+                                      <span className="text-zinc-400 text-[8.5px]">
+                                        last seen {formatLastSeen(m.lastActive)}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            
+                            {m.hasSeen ? (
+                              <div className="flex items-center gap-1 text-[8.5px] text-amber-500 font-mono font-bold uppercase tracking-wide">
+                                <span className="text-emerald-500 text-xs">✓✓</span> Seen
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1 text-[8.5px] text-zinc-500 font-mono uppercase tracking-wide">
+                                <span className="text-zinc-500 text-[9px]">•</span> Sent
+                              </div>
+                            )}
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {/* 5. Client Nickname Configuration Slide dialog */}
-      {renamingMemberId && !activeCallLocal && (
+      {renamingMemberId && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl text-left">
             <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-widest mb-1 flex items-center gap-1.5">
@@ -2272,9 +4472,9 @@ export default function App() {
       )}
 
       {/* 9. Dynamic Node Device Inspector Modal Overlay */}
-      {inspectMemberId && !activeCallLocal && groupState && (
+      {inspectMemberId && groupState && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left">
+          <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left modal-content">
             <button
               onClick={() => {
                 setInspectMemberId(null);
@@ -2371,6 +4571,30 @@ export default function App() {
                         {m.deviceModel || "Standard Client Node v1"}
                       </span>
                     </div>
+
+                    <div className="grid grid-cols-3 gap-1 text-[10px] border-t border-zinc-900/40 pt-2 mt-2">
+                      <span className="text-zinc-500">PRESENCE:</span >
+                      <span className="col-span-2 flex flex-col gap-1 font-bold">
+                        {isMemberOnline(m.id) ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_6px_#10b981]" />
+                            <span className="text-emerald-400">ONLINE</span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse opacity-70 shadow-[0_0_2px_#a1a1aa]" />
+                              <span className="text-zinc-500">OFFLINE</span>
+                            </div>
+                            {m.lastActive && (
+                              <span className="text-[8.5px] font-normal text-zinc-400" title={new Date(m.lastActive).toLocaleString()}>
+                                last seen {formatLastSeen(m.lastActive)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Config private alias mapping */}
@@ -2414,6 +4638,57 @@ export default function App() {
                       </div>
                     </div>
                   )}
+
+
+
+                  {/* Creator / Admin Quick Controls */}
+                  {isCurrentlyAdmin && !isMe && m.id !== groupState.creatorId && (() => {
+                    const canPromote = isCreatorOfGroup;
+                    const canKick = !m.isAdmin || isCreatorOfGroup;
+
+                    if (!canPromote && !canKick) return null;
+
+                    return (
+                      <div className="pt-3.5 border-t border-zinc-900/80 space-y-2">
+                        <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400 flex items-center gap-1.5">
+                          <Lock className="w-3.5 h-3.5 text-amber-500 animate-pulse" /> Administrative Actions
+                        </label>
+                        <div className="flex gap-2">
+                          {canPromote && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handlePromoteAdmin(m.id, m.isAdmin);
+                              }}
+                              className={`flex-1 py-1.5 px-3 rounded-lg text-[10px] uppercase tracking-wider font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                                m.isAdmin 
+                                  ? "bg-red-950/20 border-red-900/40 text-red-400 hover:bg-red-950/40" 
+                                  : "bg-emerald-950/20 border-emerald-900/30 text-emerald-400 hover:bg-emerald-950/40"
+                              }`}
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              {m.isAdmin ? "Remove Admin" : "Make Admin"}
+                            </button>
+                          )}
+                          
+                          {canKick && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleKickMember(m.id);
+                                setInspectMemberId(null);
+                                setInspectEditNickname("");
+                              }}
+                              className="flex-1 py-1.5 px-3 bg-red-650 hover:bg-red-500 text-white text-[10px] uppercase tracking-wider font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 border border-red-700/40 shadow"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              Remove Member
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })()}
@@ -2421,142 +4696,486 @@ export default function App() {
         </div>
       )}
 
-      {/* Dynamic Long-Press Context Actions Overlay */}
-      {contextMessage && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 z-50 animate-fade-in" onClick={() => setContextMessage(null)}>
-          <div 
-            className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-3xl overflow-hidden p-5 shadow-2xl animate-scale-up text-left"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between mb-4 border-b border-zinc-900 pb-3">
-              <div>
-                <h3 className="text-xs font-mono font-bold text-amber-500 uppercase tracking-widest text-[9px]">Message Actions</h3>
-                <p className="text-[10px] text-zinc-500 mt-0.5 truncate max-w-[200px]">
-                  {contextMessage.isEmojiSticker ? "Blended Emoji Sticker" : contextMessage.text}
-                </p>
-              </div>
-              <button 
-                onClick={() => setContextMessage(null)}
-                className="p-1 hover:bg-zinc-900 text-zinc-400 hover:text-white rounded-lg transition-all"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {/* QUICK EMOJI REACTIONS ROW */}
-            <div className="mb-4">
-              <span className="text-[9px] font-mono font-bold text-zinc-500 uppercase block mb-1.5">Quick React</span>
-              <div className="flex items-center justify-between bg-zinc-900/60 p-2 rounded-2xl border border-zinc-900 overflow-x-auto gap-1">
-                {["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "🔥", "🚀"].map((emo) => {
-                  const reactionsList = contextMessage.reactions?.[emo] || [];
-                  const list = reactionsList as string[];
-                  const isReacted = list.includes(userId);
-                  return (
-                    <button
-                      key={emo}
-                      onClick={() => {
-                        reactMessageLocal(contextMessage.id, emo);
-                        setContextMessage(null);
-                      }}
-                      className={`text-lg p-1.5 rounded-xl transition-all hover:scale-125 cursor-pointer active:scale-95 shrink-0 ${
-                        isReacted ? "bg-amber-500/20 text-amber-400" : ""
-                      }`}
-                    >
-                      {emo}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
-            {/* EXPANDED FULL EMOJI REACTION SECTIONS */}
-            <div className="mb-4 bg-zinc-910/50 p-2.5 rounded-2xl border border-zinc-900">
-              <span className="text-[9px] font-mono font-bold text-zinc-400 uppercase block mb-1.5 tracking-wider">All Emojis ({reactCategory})</span>
-              
-              {/* Category selector row */}
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none mb-2 pb-1 border-b border-zinc-900/60 select-all">
-                {(["smileys", "people", "animals", "nature", "food", "drink", "activity", "travel", "places", "objects", "symbols", "flags"] as const).map((cat) => (
+      {/* 9. MESSAGE ACTION Slide Panel at the bottom of the screen */}
+      <AnimatePresence>
+        {contextMessage && (
+          <>
+            {/* Backdrop click interceptor */}
+            <div 
+              className="fixed inset-0 z-[1000] bg-black/45 backdrop-blur-[1.5px] cursor-default" 
+              onClick={() => {
+                if (Date.now() - modalOpenedTimeRef.current < 350) return;
+                setContextMessage(null);
+              }} 
+            />
+
+            {/* Compact select menu positioned in the center of the screen */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: "-45%", x: "-50%" }}
+              animate={{ opacity: 1, scale: 1, y: "-50%", x: "-50%" }}
+              exit={{ opacity: 0, scale: 0.95, y: "-45%", x: "-50%" }}
+              transition={{ type: "spring", damping: 25, stiffness: 260 }}
+              className={`fixed top-1/2 left-1/2 z-[1001] bg-zinc-950/98 border border-zinc-800 rounded-2xl px-5 py-4 shadow-2xl w-[90%] transition-all duration-300 modal-content text-left text-zinc-100 font-sans ${
+                showAllReactEmojis ? "max-w-[360px]" : "max-w-[320px]"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-3 pb-1 border-b border-zinc-900">
+                <span className="text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-widest">
+                  {contextMessage.isDrawing ? "Draw Action" : "Message Action"}
+                </span>
+                <button 
+                  onClick={() => setContextMessage(null)}
+                  className="text-zinc-500 hover:text-white hover:bg-zinc-900 px-2.5 py-1 rounded-md text-[10px] font-medium transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              {/* Fast Emojis Row for Quick React (Disabled for Drawings) */}
+              {!contextMessage.isDrawing ? (
+                <>
+                  <div className="mb-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[8.5px] font-mono font-bold text-zinc-500 uppercase block tracking-wider">
+                        Quick React
+                      </span>
+                      <button
+                        onClick={() => setShowAllReactEmojis(!showAllReactEmojis)}
+                        className={`text-[9.5px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-lg border transition-all cursor-pointer ${
+                          showAllReactEmojis
+                            ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                            : "bg-zinc-900 border-zinc-800 hover:text-white text-zinc-400"
+                        }`}
+                      >
+                        <Smile className="w-3.5 h-3.5" />
+                        <span>{showAllReactEmojis ? "Collapse" : "All Emojis"}</span>
+                      </button>
+                    </div>
+
+                    {/* Top 12 emojis from 'recent' of typing emojis */}
+                    <div className="grid grid-cols-6 gap-1.5 select-none">
+                      {(() => {
+                        let recentList: string[] = [];
+                        try {
+                          const recentsSaved = localStorage.getItem("persistent_recent_emojis_v2");
+                          if (recentsSaved) {
+                            const parsed = JSON.parse(recentsSaved);
+                            if (Array.isArray(parsed)) recentList = parsed.filter(Boolean);
+                          }
+                        } catch (e) {}
+                        const defaults = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "🔥", "🚀", "✨", "👀", "🌟"];
+                        const top12 = Array.from(new Set([...recentList, ...defaults]))
+                          .filter((e) => e !== "🍳" && e !== "🍜")
+                          .slice(0, 12);
+
+                        const recordUsage = (emoji: string) => {
+                          if (emoji === "🍳" || emoji === "🍜") return;
+                          try {
+                            const saved = localStorage.getItem("recent_emojis_usage_v3");
+                            let usageObj: Record<string, number> = {};
+                            if (saved) {
+                              try { usageObj = JSON.parse(saved); } catch (e) {}
+                            }
+                            usageObj[emoji] = (usageObj[emoji] || 0) + 1;
+                            localStorage.setItem("recent_emojis_usage_v3", JSON.stringify(usageObj));
+
+                            const recentsSaved = localStorage.getItem("persistent_recent_emojis_v2");
+                            let pool: string[] = ["😀", "🔥", "👍", "❤️", "✨", "🎉", "👀", "😂", "🚀", "🌟"];
+                            if (recentsSaved) {
+                              try {
+                                const parsed = JSON.parse(recentsSaved);
+                                if (Array.isArray(parsed) && parsed.length > 0) pool = parsed;
+                              } catch (e) {}
+                            }
+                            if (!pool.includes(emoji)) pool.push(emoji);
+                            const sorted = Array.from(new Set(pool))
+                              .filter((e) => e !== "🍳" && e !== "🍜")
+                              .sort((a, b) => {
+                                const countA = usageObj[a] || 0;
+                                const countB = usageObj[b] || 0;
+                                if (countA !== countB) return countB - countA;
+                                return pool.indexOf(a) - pool.indexOf(b);
+                              });
+                            localStorage.setItem("persistent_recent_emojis_v2", JSON.stringify(sorted.slice(0, 70)));
+                            window.dispatchEvent(new CustomEvent("sync-recent-emojis"));
+                          } catch (err) {}
+                        };
+
+                        return top12.map((emo) => {
+                          const reactionsList = contextMessage.reactions?.[emo] || [];
+                          const list = reactionsList as string[];
+                          const isMyReact = list.includes(userId);
+                          return (
+                            <button
+                              key={emo}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                reactMessageLocal(contextMessage.id, emo);
+                                recordUsage(emo);
+                                setContextMessage(null);
+                              }}
+                              className={`text-lg p-1.5 rounded-xl transition-all hover:scale-125 active:scale-95 cursor-pointer flex items-center justify-center ${
+                                isMyReact 
+                                  ? "bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30" 
+                                  : "bg-zinc-900/60 border border-zinc-900/30 hover:bg-zinc-850 text-zinc-350"
+                              }`}
+                            >
+                              {emo}
+                            </button>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* All Emojis selector & category row */}
+                  <AnimatePresence>
+                    {showAllReactEmojis && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden border-t border-zinc-900 pt-3 mt-1.5 mb-4"
+                      >
+                        {/* Category Selector Logo Row */}
+                        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-2 mb-2 justify-between">
+                          {[
+                            { id: "recent", label: "Recent", logo: "🕒" },
+                            { id: "emoji_people", label: "Emoji & People", logo: "😊" },
+                            { id: "animals", label: "Animals", logo: "🐱" },
+                            { id: "nature", label: "Nature", logo: "🌵" },
+                            { id: "food_drink", label: "Food & Drink", logo: "🍎" },
+                            { id: "activity", label: "Activity", logo: "⚽" },
+                            { id: "travel_place", label: "Travel & Place", logo: "🚗" },
+                            { id: "object", label: "Object", logo: "💡" },
+                            { id: "symbol", label: "Symbol", logo: "🔣" },
+                            { id: "flag", label: "Flag", logo: "🏳️" }
+                          ].map((cat) => (
+                            <button
+                              key={cat.id}
+                              onClick={() => {
+                                const el = document.getElementById(`msg-sec-${cat.id}`);
+                                if (el) {
+                                  el.scrollIntoView({ behavior: "smooth", block: "start" });
+                                }
+                              }}
+                              className="w-7 h-7 rounded-full bg-zinc-900 hover:bg-zinc-800 hover:text-white border border-zinc-800 text-zinc-300 text-xs flex items-center justify-center shrink-0 transition-all cursor-pointer hover:scale-110 active:scale-95"
+                              title={cat.label}
+                            >
+                              {cat.logo}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Continuous Vertical Scroll Container Across ALL Emoji Sections */}
+                        <div className="max-h-[220px] overflow-y-auto pr-1 space-y-3.5 scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent">
+                          {[
+                            { id: "recent", label: "Recent", logo: "🕒" },
+                            { id: "emoji_people", label: "Emoji & People", logo: "😊" },
+                            { id: "animals", label: "Animals", logo: "🐱" },
+                            { id: "nature", label: "Nature", logo: "🌵" },
+                            { id: "food_drink", label: "Food & Drink", logo: "🍎" },
+                            { id: "activity", label: "Activity", logo: "⚽" },
+                            { id: "travel_place", label: "Travel & Place", logo: "🚗" },
+                            { id: "object", label: "Object", logo: "💡" },
+                            { id: "symbol", label: "Symbol", logo: "🔣" },
+                            { id: "flag", label: "Flag", logo: "🏳️" }
+                          ].map((cat) => {
+                            let catEmojis: string[] = [];
+                            if (cat.id === "recent") {
+                              try {
+                                const recentsSaved = localStorage.getItem("persistent_recent_emojis_v2");
+                                if (recentsSaved) {
+                                  const parsed = JSON.parse(recentsSaved);
+                                  if (Array.isArray(parsed)) catEmojis = parsed.filter(Boolean);
+                                }
+                              } catch (e) {}
+                              if (catEmojis.length === 0) {
+                                catEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "🔥", "🚀", "✨", "👀", "🌟"];
+                              }
+                            } else {
+                              catEmojis = Array.from(new Set(EMOJI_CATEGORIES[cat.id as keyof typeof EMOJI_CATEGORIES] || []));
+                            }
+                            catEmojis = catEmojis.filter((e) => e !== "🍳" && e !== "🍜");
+
+                            if (catEmojis.length === 0) return null;
+
+                            return (
+                              <div key={cat.id} id={`msg-sec-${cat.id}`} className="scroll-mt-1">
+                                <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider mb-1.5 sticky top-0 bg-zinc-950/95 backdrop-blur-sm py-1 z-10 border-b border-zinc-900">
+                                  <span className="text-xs">{cat.logo}</span>
+                                  <span>{cat.label}</span>
+                                </div>
+
+                                <div className="grid grid-cols-7 gap-1">
+                                  {catEmojis.map((emo, index) => {
+                                    const reactionsList = contextMessage.reactions?.[emo] || [];
+                                    const list = reactionsList as string[];
+                                    const isMyReact = list.includes(userId);
+                                    return (
+                                      <button
+                                        key={`${cat.id}-${emo}-${index}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          reactMessageLocal(contextMessage.id, emo);
+                                          if (emo !== "🍳" && emo !== "🍜") {
+                                            try {
+                                              const saved = localStorage.getItem("recent_emojis_usage_v3");
+                                              let usageObj: Record<string, number> = {};
+                                              if (saved) {
+                                                try { usageObj = JSON.parse(saved); } catch (e) {}
+                                              }
+                                              usageObj[emo] = (usageObj[emo] || 0) + 1;
+                                              localStorage.setItem("recent_emojis_usage_v3", JSON.stringify(usageObj));
+
+                                              const recentsSaved = localStorage.getItem("persistent_recent_emojis_v2");
+                                              let pool: string[] = ["😀", "🔥", "👍", "❤️", "✨", "🎉", "👀", "😂", "🚀", "🌟"];
+                                              if (recentsSaved) {
+                                                try {
+                                                  const parsed = JSON.parse(recentsSaved);
+                                                  if (Array.isArray(parsed) && parsed.length > 0) pool = parsed;
+                                                } catch (e) {}
+                                              }
+                                              if (!pool.includes(emo)) pool.push(emo);
+                                              const sorted = Array.from(new Set(pool))
+                                                .filter((e) => e !== "🍳" && e !== "🍜")
+                                                .sort((a, b) => {
+                                                  const countA = usageObj[a] || 0;
+                                                  const countB = usageObj[b] || 0;
+                                                  if (countA !== countB) return countB - countA;
+                                                  return pool.indexOf(a) - pool.indexOf(b);
+                                                });
+                                              localStorage.setItem("persistent_recent_emojis_v2", JSON.stringify(sorted.slice(0, 70)));
+                                              window.dispatchEvent(new CustomEvent("sync-recent-emojis"));
+                                            } catch (err) {}
+                                          }
+                                          setContextMessage(null);
+                                        }}
+                                        className={`text-lg p-1 rounded-xl text-center leading-none transition-all hover:scale-125 hover:bg-zinc-900 cursor-pointer ${
+                                          isMyReact ? "bg-amber-500/20 border border-amber-500/30 text-amber-300 font-bold" : "text-zinc-200"
+                                        }`}
+                                      >
+                                        {emo}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </>
+              ) : (
+                /* Drawing Specific Message Action Options */
+                <div className="space-y-2.5 mb-4">
+                  {/* Replay Drawing Button */}
                   <button
-                    key={cat}
-                    onClick={() => setReactCategory(cat)}
-                    className={`px-2 py-0.5 rounded text-[8px] uppercase font-bold tracking-wider whitespace-nowrap transition-all cursor-pointer ${
-                      reactCategory === cat
-                        ? "bg-amber-500 text-black font-extrabold"
-                        : "text-zinc-400 hover:text-white bg-zinc-900/50"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setReplayTriggerMap((prev) => ({
+                        ...prev,
+                        [contextMessage.id]: (prev[contextMessage.id] || 0) + 1,
+                      }));
+                      setPlayingDrawings((prev) => ({
+                        ...prev,
+                        [contextMessage.id]: true,
+                      }));
+                      setContextMessage(null);
+                    }}
+                    className="w-full h-11 px-4 bg-amber-500 hover:bg-amber-400 text-black font-extrabold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer text-xs shadow-lg active:scale-95"
+                  >
+                    <RotateCcw className="w-4 h-4 text-black shrink-0" />
+                    <span>Replay Drawing (Step-by-Step)</span>
+                  </button>
+
+                  {/* Replay Speed Increase / Decrease Selector */}
+                  <div className="bg-zinc-900/90 border border-zinc-800 p-3 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Gauge className="w-3.5 h-3.5 text-amber-500" /> Replay Speed:
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const currSpd = drawingSpeedMap[contextMessage.id] || 1;
+                            const speeds = [0.125, 0.25, 0.5, 1, 2, 4];
+                            const idx = speeds.indexOf(currSpd);
+                            if (idx > 0) {
+                              setDrawingSpeedMap((prev) => ({ ...prev, [contextMessage.id]: speeds[idx - 1] }));
+                            }
+                          }}
+                          className="w-7 h-7 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-400 font-extrabold flex items-center justify-center text-sm border border-zinc-700 cursor-pointer active:scale-90"
+                          title="Decrease Speed (-)"
+                        >
+                          -
+                        </button>
+                        <span className="text-[11px] font-mono font-bold text-amber-400 w-12 text-center">
+                          {(drawingSpeedMap[contextMessage.id] || 1)}x
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const currSpd = drawingSpeedMap[contextMessage.id] || 1;
+                            const speeds = [0.125, 0.25, 0.5, 1, 2, 4];
+                            const idx = speeds.indexOf(currSpd);
+                            if (idx < speeds.length - 1) {
+                              setDrawingSpeedMap((prev) => ({ ...prev, [contextMessage.id]: speeds[idx + 1] }));
+                            }
+                          }}
+                          className="w-7 h-7 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-400 font-extrabold flex items-center justify-center text-sm border border-zinc-700 cursor-pointer active:scale-90"
+                          title="Increase Speed (+)"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-6 gap-1 pt-1.5 border-t border-zinc-800/80">
+                      {[0.125, 0.25, 0.5, 1, 2, 4].map((spd) => {
+                        const currSpd = drawingSpeedMap[contextMessage.id] || 1;
+                        const isSel = currSpd === spd;
+                        return (
+                          <button
+                            key={spd}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDrawingSpeedMap((prev) => ({ ...prev, [contextMessage.id]: spd }));
+                            }}
+                            className={`py-1 rounded-lg text-[9px] font-mono font-bold transition-all cursor-pointer text-center ${
+                              isSel
+                                ? "bg-amber-500 text-black shadow-md font-extrabold"
+                                : "bg-zinc-800/80 text-zinc-400 hover:text-white hover:bg-zinc-700"
+                            }`}
+                          >
+                            {spd}x
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Group Edit Drawing Button (Available to ALL group members) */}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const msg = contextMessage;
+                      setEditingDrawingMessageId(msg.id);
+                      setEditingStrokes(msg.drawingData?.strokes || []);
+                      const isExp = !!msg.drawingData?.isExpanded;
+                      setIsExpandedDraw(isExp);
+                      setIsExpandedEmoji(false);
+                      setActiveEmojiMode("draw");
+                      setShowEmojiPicker(true);
+                      setContextMessage(null);
+                    }}
+                    className="w-full h-11 px-4 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-400 hover:text-amber-300 font-extrabold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer text-xs shadow-md active:scale-95"
+                  >
+                    <Edit3 className="w-4 h-4 shrink-0 text-amber-400" />
+                    <span>Edit Drawing (Group Edit)</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Action Buttons list */}
+              <div className="grid grid-cols-2 gap-2">
+                {/* Copy Action - strictly disabled for drawings */}
+                {!contextMessage.isDrawing && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigator.clipboard.writeText(contextMessage.text || "");
+                      setContextMessage(null);
+                    }}
+                    className="h-10 px-3 bg-zinc-900 hover:bg-zinc-855 border border-zinc-850 text-left font-bold text-zinc-300 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer font-sans text-xs"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-amber-500 shrink-0">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span>Copy Text</span>
+                  </button>
+                )}
+
+                {/* Reply Action */}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setReplyingMessage(contextMessage);
+                    setContextMessage(null);
+                  }}
+                  className="h-10 px-3 bg-zinc-900 hover:bg-zinc-855 border border-zinc-850 text-left font-bold text-zinc-300 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer font-sans text-xs"
+                >
+                  <CornerUpLeft className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Reply msg</span>
+                </button>
+
+                {/* Mention Action */}
+                {contextMessage.senderId !== userId && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const labelName = customNames[contextMessage.senderId] || contextMessage.senderName || "Peer";
+                      setInputText((prev) => {
+                        const space = prev.length > 0 && !prev.endsWith(" ") ? " " : "";
+                        return `${prev}${space}@${labelName} `;
+                      });
+                      setContextMessage(null);
+                      setTimeout(() => {
+                        textareaRef.current?.focus();
+                      }, 50);
+                    }}
+                    className="h-10 px-3 bg-zinc-900 hover:bg-zinc-855 border border-zinc-850 text-left font-bold text-zinc-300 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer font-sans text-xs"
+                  >
+                    <Smile className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>Mention User</span>
+                  </button>
+                )}
+
+                {/* Edit Action - only visible if user is sender and not drawing */}
+                {contextMessage.senderId === userId && !contextMessage.isDrawing && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingMessage(contextMessage);
+                      setContextMessage(null);
+                    }}
+                    className="h-10 px-3 bg-zinc-900 hover:bg-zinc-855 border border-zinc-850 text-left font-bold text-zinc-300 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer font-sans text-xs col-span-1"
+                  >
+                    <Edit3 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>Edit message</span>
+                  </button>
+                )}
+
+                {/* Delete Action - visible if my sender or currently admin */}
+                {(contextMessage.senderId === userId || isCurrentlyAdmin) ? (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteMessageLocal(contextMessage.id);
+                      setContextMessage(null);
+                    }}
+                    className={`h-10 px-3 bg-red-950/20 hover:bg-red-950/45 border border-red-900/40 text-left font-bold text-red-400 hover:text-red-300 rounded-xl flex items-center gap-2.5 transition-all cursor-pointer font-sans text-xs ${
+                      contextMessage.senderId !== userId ? "col-span-1" : ""
                     }`}
                   >
-                    {cat}
+                    <Trash2 className="w-4 h-4 text-red-500 shrink-0" />
+                    <span>Delete msg</span>
                   </button>
-                ))}
+                ) : null}
               </div>
-
-              {/* Emoji grid scroll area */}
-              <div className="grid grid-cols-7 gap-1 h-32 overflow-y-auto content-start pr-0.5">
-                {(EMOJI_CATEGORIES[reactCategory as keyof typeof EMOJI_CATEGORIES] || []).map((emo) => {
-                  const reactionsList = contextMessage.reactions?.[emo] || [];
-                  const list = reactionsList as string[];
-                  const isReacted = list.includes(userId);
-                  return (
-                    <button
-                      key={emo}
-                      onClick={() => {
-                        reactMessageLocal(contextMessage.id, emo);
-                        setContextMessage(null);
-                      }}
-                      className={`text-base p-1 rounded-lg hover:bg-zinc-900/80 transition-all hover:scale-115 active:scale-90 cursor-pointer flex items-center justify-center ${
-                        isReacted ? "bg-amber-500/20 text-amber-300 font-semibold" : ""
-                      }`}
-                    >
-                      {emo}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* ACTION DIRECTORY */}
-            <div className="space-y-2">
-              <button
-                onClick={() => {
-                  setReplyingMessage(contextMessage);
-                  setContextMessage(null);
-                }}
-                className="w-full py-2.5 px-4 bg-zinc-900 hover:bg-zinc-850 border border-zinc-850 text-left text-xs font-medium text-zinc-200 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer"
-              >
-                <CornerUpLeft className="w-4 h-4 text-amber-500" />
-                <span>Mention & Reply sms</span>
-              </button>
-
-              {contextMessage.senderId === userId && (
-                <button
-                  onClick={() => {
-                    setEditingMessage(contextMessage);
-                    setContextMessage(null);
-                  }}
-                  className="w-full py-2.5 px-4 bg-zinc-900 hover:bg-zinc-850 border border-zinc-850 text-left text-xs font-medium text-zinc-200 hover:text-white rounded-xl flex items-center gap-2.5 transition-all cursor-pointer"
-                >
-                  <Edit3 className="w-4 h-4 text-emerald-500" />
-                  <span>Edit sms content</span>
-                </button>
-              )}
-
-              {/* Delete Message action: allowed if it is my message, or I am admin/creator */}
-              {(contextMessage.senderId === userId || groupState?.creatorId === userId) && (
-                <button
-                  onClick={() => {
-                    deleteMessageLocal(contextMessage.id);
-                    setContextMessage(null);
-                  }}
-                  className="w-full py-2.5 px-4 bg-red-950/20 hover:bg-red-950/40 border border-red-900/30 text-left text-xs font-bold text-red-400 hover:text-red-300 rounded-xl flex items-center gap-2.5 transition-all cursor-pointer mt-1"
-                >
-                  <Trash2 className="w-4 h-4 text-red-500" />
-                  <span>Delete sms permanently</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {showRestoreOverlay && (
         <div 
@@ -2583,3 +5202,5 @@ export default function App() {
     </div>
   );
 }
+
+

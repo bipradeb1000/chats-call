@@ -1,12 +1,23 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
 import { createServer as createViteServer } from "vite";
-import { Group, Member, Message, CallState, CallParticipantState, WifiInfo } from "./src/types.js";
+import { Group, Member, Message, CallState, CallParticipantState, WifiInfo } from "./src/types";
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 const PORT = 3000;
+
+// Health check endpoints for deployment checks and monitoring
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.get("/health", (req, res) => {
+  res.json({ status: "ok" });
+});
 
 // In-memory data store for group state, synced across all connected clients
 const groupsStore = new Map<string, Group>();
@@ -49,7 +60,7 @@ function generateRandomName(): string {
 
 // Create group
 app.post("/api/group/create", (req, res) => {
-  const { groupId, password, creatorId, deviceName, deviceModel, ipAddress, deviceType } = req.body;
+  const { groupId, password, creatorId, deviceName, deviceModel, ipAddress, deviceType, avatarUrl } = req.body;
 
   if (!groupId || groupId.length !== 6 || !/^\d+$/.test(groupId)) {
     return res.status(400).json({ error: "Group ID must be exactly 6 digits." });
@@ -83,6 +94,7 @@ app.post("/api/group/create", (req, res) => {
         deviceModel: deviceModel || "Computer Core Pro",
         ipAddress: ipAddress || "198.51.100.41",
         deviceType: deviceType || "computer",
+        avatarUrl: avatarUrl || "default_chip",
       },
     },
     messages: [],
@@ -104,7 +116,7 @@ app.post("/api/group/create", (req, res) => {
 
 // Join group
 app.post("/api/group/join", (req, res) => {
-  const { groupId, password, userId, deviceName, deviceModel, ipAddress, deviceType } = req.body;
+  const { groupId, password, userId, deviceName, deviceModel, ipAddress, deviceType, avatarUrl } = req.body;
 
   if (!groupId || groupId.length !== 6 || !/^\d+$/.test(groupId)) {
     return res.status(400).json({ error: "Group ID must be exactly 6 digits." });
@@ -138,6 +150,7 @@ app.post("/api/group/join", (req, res) => {
       deviceModel: deviceModel || "Mobile Handset Lite",
       ipAddress: ipAddress || (`192.168.1.${Math.floor(Math.random() * 254) + 1}`),
       deviceType: deviceType || "mobile",
+      avatarUrl: avatarUrl || "default_chip",
     };
     group.members[userId] = member;
 
@@ -149,6 +162,11 @@ app.post("/api/group/join", (req, res) => {
       text: `A new member joined the group.`,
       timestamp: Date.now(),
     });
+  } else {
+    // Update avatarUrl if they rejoin with something else or if they have loaded an existing one
+    if (avatarUrl) {
+      member.avatarUrl = avatarUrl;
+    }
   }
 
   res.json({
@@ -158,10 +176,42 @@ app.post("/api/group/join", (req, res) => {
   });
 });
 
+// Update Member Profile (Avatar picture etc.)
+app.post("/api/group/update-member", (req, res) => {
+  const { groupSessionId, userId, avatarUrl, cameraFeed } = req.body;
+
+  if (!groupSessionId || !userId) {
+    return res.status(400).json({ error: "Missing required parameters." });
+  }
+
+  const group = groupsStore.get(groupSessionId);
+  if (!group) {
+    return res.status(404).json({ error: "Group session not found." });
+  }
+
+  const member = group.members[userId];
+  if (!member) {
+    return res.status(404).json({ error: "Member not found in this group." });
+  }
+
+  if (avatarUrl !== undefined) {
+    member.avatarUrl = avatarUrl;
+  }
+
+  if (cameraFeed !== undefined) {
+    member.cameraFeed = cameraFeed;
+  }
+
+  res.json({
+    success: true,
+    member,
+  });
+});
+
 // Fetch current Group State
 app.get("/api/group/state/:groupSessionId", (req, res) => {
   const { groupSessionId } = req.params;
-  const { userId } = req.query;
+  const { userId, markSeen, isSeeingMotion } = req.query;
 
   const group = groupsStore.get(groupSessionId);
   if (!group) {
@@ -173,16 +223,29 @@ app.get("/api/group/state/:groupSessionId", (req, res) => {
     const member = group.members[String(userId)];
     if (member) {
       member.lastActive = Date.now();
+
+      if (isSeeingMotion && isSeeingMotion !== "false") {
+        member.lastMotionSeenAt = Date.now();
+        member.lastMotionEmoji = String(isSeeingMotion);
+      } else if (isSeeingMotion === "false") {
+        member.lastMotionSeenAt = 0;
+        member.lastMotionEmoji = undefined;
+      }
       
-      // Mark all messages as seen by this participant
-      group.messages.forEach((msg) => {
-        if (!msg.seenBy) {
-          msg.seenBy = [];
-        }
-        if (!msg.seenBy.includes(String(userId))) {
-          msg.seenBy.push(String(userId));
-        }
-      });
+      // Only mark messages as seen if client explicitly allows it (e.g. not scrolled up, not in background, not on other slides)
+      const shouldMarkSeen = markSeen !== "false";
+      
+      if (shouldMarkSeen) {
+        // Mark all messages as seen by this participant
+        group.messages.forEach((msg) => {
+          if (!msg.seenBy) {
+            msg.seenBy = [];
+          }
+          if (!msg.seenBy.includes(String(userId))) {
+            msg.seenBy.push(String(userId));
+          }
+        });
+      }
     } else {
       // User is not a registered member of this group (e.g. been booted or group locked)
       return res.json({ group: null, evicted: true });
@@ -203,7 +266,7 @@ app.get("/api/group/state/:groupSessionId", (req, res) => {
   // Compile active group typing indicators
   const groupTypers = typingUsersStore.get(groupSessionId) || {};
   const activeTypingUsers: { id: string; name: string }[] = [];
-  const limitTime = Date.now() - 4000; // 4 seconds typing timeout
+  const limitTime = Date.now() - 2000; // 2 seconds typing timeout
 
   Object.entries(groupTypers).forEach(([typerId, typingTime]) => {
     if (typerId !== String(userId) && typingTime > limitTime) {
@@ -214,12 +277,12 @@ app.get("/api/group/state/:groupSessionId", (req, res) => {
     }
   });
 
-  res.json({ group: cleanGroupObj, activeTypingUsers });
+  res.json({ group: cleanGroupObj, activeTypingUsers, serverTime: Date.now() });
 });
 
 // Send Chat Message
 app.post("/api/group/message", (req, res) => {
-  const { groupSessionId, senderId, text, isEmojiSticker, replyTo } = req.body;
+  const { groupSessionId, senderId, text, isEmojiSticker, isDrawing, drawingData, replyTo } = req.body;
 
   const group = groupsStore.get(groupSessionId);
   if (!group) {
@@ -238,6 +301,8 @@ app.post("/api/group/message", (req, res) => {
     text,
     timestamp: Date.now(),
     isEmojiSticker: !!isEmojiSticker,
+    isDrawing: !!isDrawing,
+    drawingData: drawingData || undefined,
     seenBy: [senderId],
     reactions: {},
     replyTo: replyTo || undefined,
@@ -260,6 +325,18 @@ app.post("/api/group/typing", (req, res) => {
   const typers = typingUsersStore.get(groupSessionId)!;
   typers[userId] = Date.now();
 
+  res.json({ success: true });
+});
+
+// Clear User Typing Status Instantly
+app.post("/api/group/typing/clear", (req, res) => {
+  const { groupSessionId, userId } = req.body;
+  if (groupSessionId && userId) {
+    const typers = typingUsersStore.get(groupSessionId);
+    if (typers) {
+      delete typers[userId];
+    }
+  }
   res.json({ success: true });
 });
 
@@ -311,6 +388,35 @@ app.post("/api/group/message/edit", (req, res) => {
 
   msg.text = newText;
   msg.editedAt = Date.now();
+  res.json({ success: true, message: msg });
+});
+
+// Edit Existing Drawing Message (In-place update allowed for ALL group members)
+app.post("/api/group/message/edit-drawing", (req, res) => {
+  const { groupSessionId, messageId, userId, newText, drawingData } = req.body;
+
+  const group = groupsStore.get(groupSessionId);
+  if (!group) {
+    return res.status(404).json({ error: "Group not found." });
+  }
+
+  const msg = group.messages.find((m) => m.id === messageId);
+  if (!msg) {
+    return res.status(404).json({ error: "Message not found." });
+  }
+
+  const member = group.members[userId];
+  if (!member) {
+    return res.status(403).json({ error: "You are not a member of this group." });
+  }
+
+  // Any group member can edit drawing messages in-place
+  msg.text = newText;
+  if (drawingData) {
+    msg.drawingData = drawingData;
+  }
+  msg.editedAt = Date.now();
+
   res.json({ success: true, message: msg });
 });
 
@@ -374,9 +480,15 @@ app.post("/api/group/change-role", (req, res) => {
     return res.status(404).json({ error: "Group session not found." });
   }
 
-  // Only group creator can promote other admins
-  if (group.creatorId !== actorId) {
-    return res.status(403).json({ error: "Only the group creator can configure group admins." });
+  const actor = group.members[actorId];
+  const isCreatorActor = group.creatorId === actorId;
+
+  if (!isCreatorActor) {
+    return res.status(403).json({ error: "Only the group creator can configure administrator privileges." });
+  }
+
+  if (targetId === group.creatorId) {
+    return res.status(400).json({ error: "The group creator's role cannot be configured." });
   }
 
   const target = group.members[targetId];
@@ -384,13 +496,24 @@ app.post("/api/group/change-role", (req, res) => {
     return res.status(404).json({ error: "Target member not found." });
   }
 
+  // Enforce a maximum limit of 5 administrators (excluding the creator)
+  if (isAdmin) {
+    const currentAdmins = Object.values(group.members).filter(
+      (m) => m.id !== group.creatorId && m.isAdmin
+    );
+    if (currentAdmins.length >= 5) {
+      return res.status(400).json({ error: "Maximum limit of 5 administrators reached in this group." });
+    }
+  }
+
   target.isAdmin = !!isAdmin;
 
+  const actorName = actor ? actor.name : (isCreatorActor ? "Creator" : "System");
   group.messages.push({
     id: `sys_${Date.now()}`,
     senderId: "system",
     senderName: "System",
-    text: `${target.name} has been appointed as a Group Admin.`,
+    text: `${target.name} has been ${target.isAdmin ? "appointed as a Group Admin" : "removed from Admin status"} by ${actorName}.`,
     timestamp: Date.now(),
   });
 
@@ -720,12 +843,30 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    const distPath = fs.existsSync(path.join(process.cwd(), "dist", "index.html"))
+      ? path.join(process.cwd(), "dist")
+      : path.resolve(__dirname);
+
+    app.use(express.static(distPath, { index: false }));
     app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+      const indexPath = path.join(distPath, "index.html");
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res.status(404).send("Application index.html build file not found. Please run npm run build.");
+      }
     });
   }
+
+  // Global Error Handler for Express API routes
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err) {
+      console.error("Express API error:", err);
+      res.status(err.status || err.statusCode || 500).json({ error: err.message || "An error occurred on the server." });
+    } else {
+      next();
+    }
+  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`[Express] Secure Group App running on port ${PORT}`);

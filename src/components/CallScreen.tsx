@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Mic, MicOff, Video, VideoOff, RefreshCw, Volume2, Volume1, PhoneOff, Users, Clock, X, Maximize2, Minimize2, FlipHorizontal, ChevronDown, Settings } from "lucide-react";
-import { CallState, Member } from "../types.js";
+import { CallState, Member, Message } from "../types.js";
+import { motion, AnimatePresence } from "motion/react";
 
 interface CallScreenProps {
   currentCall: CallState;
@@ -17,19 +18,21 @@ const RemoteVideoFeed: React.FC<{
   isSmall?: boolean;
   isCameraOn?: boolean;
   isMuted?: boolean;
-}> = ({ stream, name, isSmall = false, isCameraOn = true, isMuted = false }) => {
+  peerId?: string;
+  deviceType?: string;
+}> = ({ stream, name, isSmall = false, isCameraOn = true, isMuted = false, peerId, deviceType }) => {
   const ref = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Initialize status immediately if we have a live video track to prevent flicker
   const [videoActive, setVideoActive] = useState(() => {
-    if (!stream || !isCameraOn) return false;
+    if (!stream) return false;
     const vTracks = stream.getVideoTracks();
     return vTracks.length > 0 && vTracks.some(t => t.enabled && t.readyState !== "ended");
   });
 
   useEffect(() => {
-    if (!stream || !isCameraOn) {
+    if (!stream) {
       setVideoActive(false);
       return;
     }
@@ -84,6 +87,8 @@ const RemoteVideoFeed: React.FC<{
     }
   }, [isMuted]);
 
+  const showVideo = videoActive && isCameraOn;
+
   return (
     <div className={`relative w-full h-full bg-zinc-950 flex flex-col items-center justify-center ${isSmall ? "rounded-2xl overflow-hidden border border-zinc-800/80 shadow-2xl" : ""}`}>
       {/* Video tag is always muted so that browser does not block autoplay! */}
@@ -94,7 +99,7 @@ const RemoteVideoFeed: React.FC<{
           playsInline
           muted
           className={`absolute inset-0 w-full h-full z-0 object-cover ${
-            videoActive ? "block" : "hidden"
+            showVideo ? "block" : "hidden"
           }`}
         />
       )}
@@ -109,15 +114,14 @@ const RemoteVideoFeed: React.FC<{
       )}
 
       {isMuted && (
-        <div className="absolute right-3 top-3 bg-red-500/90 border border-red-400/20 px-2 py-0.5 rounded text-[9px] font-mono font-bold tracking-wider text-white z-20 shadow flex items-center gap-1 animate-pulse">
-          <MicOff className="w-3 h-3 animate-bounce" />
-          <span>MUTED</span>
+        <div className="absolute right-3 top-3 bg-red-600/90 border border-red-500/30 p-2 rounded-full text-white z-20 shadow flex items-center justify-center animate-pulse" title="Muted">
+          <MicOff className="w-3.5 h-3.5" />
         </div>
       )}
 
-      {!videoActive && (
+      {!showVideo && (
         <div className="flex flex-col items-center gap-2 p-2 text-center z-10">
-          <div className={`rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center relative ${isSmall ? "w-10 h-10" : "w-16 h-16"}`}>
+          <div className={`rounded-full bg-zinc-900 border border-zinc-805 flex items-center justify-center relative ${isSmall ? "w-10 h-10" : "w-16 h-16"}`}>
             <span className={`font-mono text-zinc-400 font-bold ${isSmall ? "text-xs" : "text-xl"}`}>
               {name.charAt(0).toUpperCase()}
             </span>
@@ -127,9 +131,17 @@ const RemoteVideoFeed: React.FC<{
               {isSmall ? name : `${name}'s camera is off`}
             </p>
             {!isSmall && (
-              <p className="text-[10px] text-zinc-500 mt-1">
-                {isMuted ? "Audio Muted by User" : "Audio Connection Active"}
-              </p>
+              <div className="flex justify-center mt-2">
+                {isMuted ? (
+                  <div className="bg-red-500/15 border border-red-500/30 p-2 rounded-full text-red-400 animate-pulse" title="Muted">
+                    <MicOff className="w-3.5 h-3.5" />
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-zinc-500">
+                    Audio Connection Active
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -150,7 +162,7 @@ export default function CallScreen({
   groupSessionId,
   onCloseCall,
 }: CallScreenProps) {
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(true);
   const [useFrontCamera, setUseFrontCamera] = useState(true);
   const [isLoudSpeaker, setIsLoudSpeaker] = useState(true);
@@ -166,10 +178,33 @@ export default function CallScreen({
   // Swap state: false means Self is small/PIP and Others are full screen. true means Self is full screen and Others are small/PIP.
   const [isSelfPrimary, setIsSelfPrimary] = useState(false);
 
+  // State for incoming SMS notification overlay (displayed at 40% intensity for 3 seconds)
+  const [incomingSMS, setIncomingSMS] = useState<Message | null>(null);
+
   // Tracks each remote partner's mic mute and camera feed states in real-time
   const [remoteFeedsStatus, setRemoteFeedsStatus] = useState<{
     [peerId: string]: { camera: boolean; muted: boolean };
   }>({});
+
+  useEffect(() => {
+    const handleNewMessage = (e: Event) => {
+      const customEvent = e as CustomEvent<Message>;
+      const msg = customEvent.detail;
+      if (msg && msg.senderId !== userId) {
+        setIncomingSMS(msg);
+      }
+    };
+    window.addEventListener("new-incoming-message", handleNewMessage);
+    return () => window.removeEventListener("new-incoming-message", handleNewMessage);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!incomingSMS) return;
+    const timer = setTimeout(() => {
+      setIncomingSMS(null);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [incomingSMS]);
 
   // Local private display nicknames state
   const [customNames, setCustomNames] = useState<{ [id: string]: string }>(() => {
@@ -229,78 +264,7 @@ export default function CallScreen({
     };
   }, []);
 
-  // SMS / Message Notification states for Active Call Screen
-  const [activeNotification, setActiveNotification] = useState<{ senderName: string; text: string; id: string } | null>(null);
-  const [notificationIntensity, setNotificationIntensity] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem("call_notification_intensity");
-      if (saved) {
-        const val = parseInt(saved, 10);
-        if (!isNaN(val) && val >= 0 && val <= 75) return val;
-      }
-    } catch (e) {}
-    return 40; // Default 40%
-  });
 
-  // Robust, separate auto-dismiss effect independent of any members/poll updates
-  useEffect(() => {
-    if (!activeNotification) return;
-    const timer = setTimeout(() => {
-      setActiveNotification(null);
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [activeNotification]);
-
-  useEffect(() => {
-    const handleNewSms = (e: CustomEvent) => {
-      const msg = e.detail;
-      if (msg && msg.senderId !== userId) {
-        let senderNick = "";
-        try {
-          const raw = localStorage.getItem("pg_custom_nicknames");
-          const customNames = raw ? JSON.parse(raw) : {};
-          senderNick = customNames[msg.senderId] || "";
-        } catch (err) {}
-        
-        if (!senderNick) {
-          senderNick = members[msg.senderId]?.name || msg.senderName || "Someone";
-        }
-
-        let displayText = msg.text;
-        if (msg.isEmojiSticker) {
-          displayText = "🖼️ Blended Sticker";
-        }
-        setActiveNotification({
-          senderName: senderNick,
-          text: displayText,
-          id: msg.id || String(Date.now())
-        });
-      }
-    };
-
-    window.addEventListener("new-incoming-sms" as any, handleNewSms);
-    return () => {
-      window.removeEventListener("new-incoming-sms" as any, handleNewSms);
-    };
-  }, [userId, members]);
-
-  useEffect(() => {
-    const handleIntensityUpdate = () => {
-      try {
-        const saved = localStorage.getItem("call_notification_intensity");
-        if (saved) {
-          const val = parseInt(saved, 10);
-          if (!isNaN(val) && val >= 0 && val <= 75) {
-            setNotificationIntensity(val);
-          }
-        }
-      } catch (e) {}
-    };
-    window.addEventListener("call-notification-intensity-changed", handleIntensityUpdate);
-    return () => {
-      window.removeEventListener("call-notification-intensity-changed", handleIntensityUpdate);
-    };
-  }, []);
 
   useEffect(() => {
     const handleMinimizeEvent = () => {
@@ -587,12 +551,23 @@ export default function CallScreen({
     };
 
     pc.ontrack = (event) => {
+      console.log(`Live track registered: ${event.track.kind} for partner: ${peerId}`);
       if (event.streams && event.streams[0]) {
-        console.log(`Live track registered successfully for partner: ${peerId}`);
         setRemotePeerStreams((prev) => ({
           ...prev,
           [peerId]: event.streams[0],
         }));
+      } else {
+        setRemotePeerStreams((prev) => {
+          const existingStream = prev[peerId] || new MediaStream();
+          if (!existingStream.getTracks().find(t => t.id === event.track.id)) {
+            existingStream.addTrack(event.track);
+          }
+          return {
+            ...prev,
+            [peerId]: existingStream,
+          };
+        });
       }
     };
 
@@ -629,6 +604,14 @@ export default function CallScreen({
       } else if (type === "candidate") {
         if (payload) {
           await pc.addIceCandidate(new RTCIceCandidate(payload));
+        }
+      } else if (type === "renegotiate-request") {
+        if (userId < peerId) {
+          if (pc.signalingState === "stable") {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            sendSignal(peerId, "offer", pc.localDescription);
+          }
         }
       }
     } catch (e) {
@@ -726,7 +709,7 @@ export default function CallScreen({
         .catch((err) => console.warn("Error polling signaling server:", err));
     };
 
-    const interval = setInterval(pollSignals, 1000);
+    const interval = setInterval(pollSignals, 800);
     return () => clearInterval(interval);
   }, [userId]);
 
@@ -924,6 +907,11 @@ export default function CallScreen({
         }
       });
     });
+
+    // Notify peers that our feed status or stream tracks changed & we should renegotiate
+    peerIdsInCall.forEach((peerId) => {
+      sendSignal(peerId, "renegotiate-request", {});
+    });
   }, [isCameraOn, useFrontCamera, isMuted, localStream, peerIdsInCall.join(",")]);
 
   const formatTimer = (sec: number) => {
@@ -1020,6 +1008,8 @@ export default function CallScreen({
               isSmall={isSmall}
               isCameraOn={feedStatus.camera}
               isMuted={feedStatus.muted}
+              peerId={peerId}
+              deviceType={member?.deviceType}
             />
           );
         })}
@@ -1090,23 +1080,33 @@ export default function CallScreen({
       onTouchEnd={handleTouchEnd}
       className="absolute inset-0 bg-black z-50 overflow-hidden animate-fade-in text-white select-none"
     >
-      {/* SMS Overlay Notification */}
-      {activeNotification && (
-        <div 
-          style={{ opacity: notificationIntensity / 100 }}
-          className="absolute top-[202px] left-4 z-[999] max-w-[200px] w-full bg-black/90 border border-amber-500/50 rounded-xl p-2.5 shadow-2xl pointer-events-none transition-all duration-300 animate-fade-in text-left"
-        >
-          <div className="flex items-center gap-1.5 text-[8px] font-bold text-amber-500 tracking-wider uppercase font-mono mb-1">
-            <span>💬 NEW MESSAGE</span>
-          </div>
-          <span className="text-[10px] text-zinc-300 font-bold font-sans block truncate">
-            {activeNotification.senderName}:
-          </span>
-          <p className="text-[11px] text-zinc-100 font-medium font-sans leading-tight line-clamp-2">
-            {activeNotification.text}
-          </p>
-        </div>
-      )}
+
+      {/* Incoming SMS Notification Overlay in Call Screen (40% intensity for 3 seconds, top-left corner, down 4cm, very small compact styling) */}
+      <AnimatePresence>
+        {incomingSMS && (
+          <motion.div
+            initial={{ opacity: 0, x: -15, scale: 0.9 }}
+            animate={{ opacity: 0.4, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -10, scale: 0.9 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            style={{ opacity: 0.4 }}
+            className="absolute top-[151px] left-6 max-w-[200px] z-[99] bg-zinc-900/95 border border-zinc-800/90 rounded-xl p-2 shadow-xl backdrop-blur-md flex items-center gap-2 pointer-events-none"
+          >
+            <div className="w-5 h-5 rounded-md bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 select-none text-xs">
+              💬
+            </div>
+            <div className="flex-1 min-w-0 text-left">
+              <h4 className="text-[10px] font-bold text-white truncate leading-tight">
+                {customNames[incomingSMS.senderId] || incomingSMS.senderName || "Member"}
+              </h4>
+              <p className="text-[9px] text-zinc-300 truncate leading-tight font-sans">
+                {incomingSMS.isEmojiSticker ? "Sticker" : incomingSMS.text}
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Immersive Fullscreen Camera Feed Stage */}
       <div className="absolute inset-0 w-full h-full z-0">
         {peerIdsInCall.length === 0 ? (

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <circle cx="128" cy="128" r="120" fill="black" stroke="#18181b" stroke-width="8"/>
+  <rect x="76" y="76" width="104" height="104" rx="16" fill="black" stroke="#52525b" stroke-width="12" />
+  <rect x="110" y="110" width="36" height="36" rx="6" stroke="#52525b" stroke-width="8" fill="none" />
+  
+  <!-- Pins -->
+  <line x1="102" y1="46" x2="102" y2="76" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="128" y1="46" x2="128" y2="76" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="154" y1="46" x2="154" y2="76" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+
+  <line x1="102" y1="180" x2="102" y2="210" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="128" y1="180" x2="128" y2="210" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="154" y1="180" x2="154" y2="210" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+
+  <line x1="46" y1="102" x2="76" y2="102" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="46" y1="128" x2="76" y2="128" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="46" y1="154" x2="76" y2="154" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+
+  <line x1="180" y1="102" x2="210" y2="102" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="180" y1="128" x2="210" y2="128" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+  <line x1="180" y1="154" x2="210" y2="154" stroke="#52525b" stroke-width="12" stroke-linecap="round" />
+</svg>

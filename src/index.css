@@ -1,1 +1,349 @@
 @import "tailwindcss";
+
+/* Apple/Telegram Emoji Font stack */
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple Color Emoji", "SF Pro Text", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", "Segoe UI Symbol", EmojiSymbols, sans-serif;
+}
+
+button, input, textarea, select, .emoji, [data-emoji], .emoji-font {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple Color Emoji", "SF Pro Text", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", "Segoe UI Symbol", EmojiSymbols, sans-serif;
+}
+
+@keyframes blink-five {
+  0%, 100% {
+    background-color: transparent;
+    box-shadow: none;
+    transform: scale(1);
+  }
+  50% {
+    background-color: rgba(245, 158, 11, 0.28); /* amber-500 @ 28% */
+    box-shadow: 0 0 14px rgba(245, 158, 11, 0.4);
+    transform: scale(1.025);
+  }
+}
+
+.animate-blink-5 {
+  animation: blink-five 0.5s ease-in-out 5; /* pulse 5 times over 2.5 seconds */
+}
+
+.animate-blink-10 {
+  animation: blink-five 0.4s ease-in-out 10; /* pulse 10 times over 4.0 seconds */
+}
+
+/* 1-2-3-123-1-2-3-123 Smooth Low-Frequency Glowing Dots Animation with Strong Radiance */
+@keyframes glow-sequence-dot1 {
+  0% {
+    opacity: 0.85;
+    background-color: #fbbf24;
+    box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.75), 0 0 14px 4px rgba(251, 191, 36, 0.45);
+    transform: scale(1.2);
+  }
+  4%, 8.5% {
+    /* [1] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  12.5% {
+    opacity: 0.7;
+    background-color: #f59e0b;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.1);
+  }
+  15.5%, 34.5% {
+    /* [2] and [3] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  37.5% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  41%, 46.5% {
+    /* [123] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  50% {
+    /* gentle breath transition between [123] and next [1] */
+    opacity: 0.85;
+    background-color: #fbbf24;
+    box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.75), 0 0 14px 4px rgba(251, 191, 36, 0.45);
+    transform: scale(1.2);
+  }
+  54%, 58.5% {
+    /* [1] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  62.5% {
+    opacity: 0.7;
+    background-color: #f59e0b;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.1);
+  }
+  65.5%, 84.5% {
+    /* [2] and [3] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  87.5% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  91%, 96.5% {
+    /* [123] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  100% {
+    /* seamlessly connects to 0% */
+    opacity: 0.85;
+    background-color: #fbbf24;
+    box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.75), 0 0 14px 4px rgba(251, 191, 36, 0.45);
+    transform: scale(1.2);
+  }
+}
+
+@keyframes glow-sequence-dot2 {
+  0%, 9.5% {
+    /* [1] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  12.5% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  16.5%, 21% {
+    /* [2] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  25% {
+    opacity: 0.7;
+    background-color: #f59e0b;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.1);
+  }
+  28%, 34.5% {
+    /* [3] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  37.5% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  41.5%, 46% {
+    /* [123] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  50% {
+    opacity: 0.7;
+    background-color: #f59e0b;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.1);
+  }
+  53%, 59.5% {
+    /* [1] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  62.5% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  66.5%, 71% {
+    /* [2] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  75% {
+    opacity: 0.7;
+    background-color: #f59e0b;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.1);
+  }
+  78%, 84.5% {
+    /* [3] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  87.5% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  91.5%, 96% {
+    /* [123] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  100% {
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes glow-sequence-dot3 {
+  0%, 21.5% {
+    /* [1] and [2] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  25% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  29%, 33.5% {
+    /* [3] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  37.5% {
+    /* gentle breath transition between [3] and [123] */
+    opacity: 0.85;
+    background-color: #fbbf24;
+    box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.75), 0 0 14px 4px rgba(251, 191, 36, 0.45);
+    transform: scale(1.2);
+  }
+  41.5%, 46% {
+    /* [123] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  50% {
+    opacity: 0.7;
+    background-color: #f59e0b;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.1);
+  }
+  53%, 71.5% {
+    /* [1] and [2] -> OFF */
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+  75% {
+    opacity: 0.75;
+    background-color: #fbbf24;
+    box-shadow: 0 0 6px 1.5px rgba(245, 158, 11, 0.6);
+    transform: scale(1.15);
+  }
+  79%, 83.5% {
+    /* [3] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  87.5% {
+    /* gentle breath transition between [3] and [123] */
+    opacity: 0.85;
+    background-color: #fbbf24;
+    box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.75), 0 0 14px 4px rgba(251, 191, 36, 0.45);
+    transform: scale(1.2);
+  }
+  91.5%, 96% {
+    /* [123] */
+    opacity: 1;
+    background-color: #fffbeb;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 1), 0 0 18px 6px rgba(251, 191, 36, 0.85), 0 0 26px 8px rgba(245, 158, 11, 0.5);
+    transform: scale(1.4);
+  }
+  100% {
+    opacity: 0.35;
+    background-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 0px transparent;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes glow-pill-border {
+  0%, 100% {
+    border-color: rgba(245, 158, 11, 0.55);
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.35), 0 0 20px rgba(251, 191, 36, 0.2);
+  }
+  50% {
+    border-color: rgba(251, 191, 36, 0.9);
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.6), 0 0 30px rgba(251, 191, 36, 0.35);
+  }
+}
+
+.animate-glow-dot-1 {
+  animation: glow-sequence-dot1 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-glow-dot-2 {
+  animation: glow-sequence-dot2 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-glow-dot-3 {
+  animation: glow-sequence-dot3 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-glow-pill {
+  animation: glow-pill-border 3.8s ease-in-out infinite;
+}
+
+/* Custom styles for selected element in Focus Mode */
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button:nth-of-type(1) {
+  width: 965.68px;
+  height: 3px;
+  color: #000000;
+  border-style: dashed;
+  background-color: #ff9b00;
+}
+
+
