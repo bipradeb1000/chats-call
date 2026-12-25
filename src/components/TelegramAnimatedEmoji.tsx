@@ -368,7 +368,8 @@ export default function TelegramAnimatedEmoji({
   // If Ambulance (🚑)
   if (isAmbulance) {
     return (
-      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`ambulance-${messageId}`} onDoubleClick={(e) => e.stopPropagation()}>
+
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`ambulance-${messageId}`}>
         <AmbulanceSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
