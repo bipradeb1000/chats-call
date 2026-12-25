@@ -2579,6 +2579,7 @@ interface EmojiSelectorProps {
   drawingCanvasRef?: React.RefObject<DrawingCanvasRef | null>;
   onDrawingCanvasUpdate?: (state: any) => void;
   isExpanded?: boolean;
+  layout?: "bottom" | "sidebar";
 }
 
 interface EmojiGridButtonProps {
@@ -2694,8 +2695,10 @@ export default function EmojiSelector({
   onModeChange,
   drawingCanvasRef,
   onDrawingCanvasUpdate,
-  isExpanded = false
+  isExpanded = false,
+  layout = "bottom"
 }: EmojiSelectorProps) {
+  const isSidebar = layout === "sidebar";
   const [activeMode, setActiveMode] = useState<"emoji" | "draw">(
     initialEditingStrokes && initialEditingStrokes.length > 0 ? "draw" : "emoji"
   );
@@ -3461,14 +3464,61 @@ export default function EmojiSelector({
     { id: "flag", label: "Flag" }
   ];
 
-  const containerHeightClass = isExpanded
+  const containerHeightClass = isSidebar
+    ? "h-full flex-1 min-h-0"
+    : isExpanded
     ? "h-[580px] sm:h-[680px] max-h-[90vh]"
     : activeMode === "emoji" && isKitchenActive
     ? (labModeActive || useLocalFallback ? "h-[580px] sm:h-[660px] max-h-[85vh]" : "h-[500px] sm:h-[580px] max-h-[80vh]")
     : "h-[340px] sm:h-[380px]";
 
+  const renderModeSwitcher = () => (
+    <div className="flex items-center bg-[#09101a]/95 backdrop-blur-md border border-slate-700/70 rounded-full p-1 shadow-xl gap-0.5 select-none">
+      {/* Emoji Button */}
+      <button
+        onClick={() => {
+          setActiveMode("emoji");
+          onCancelEdit?.();
+        }}
+        className={`px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+          activeMode === "emoji"
+            ? "bg-amber-500 text-black font-extrabold shadow-sm"
+            : "text-zinc-300 hover:text-white"
+        }`}
+      >
+        Emoji
+      </button>
+
+      {/* Draw Button */}
+      <button
+        onClick={() => setActiveMode("draw")}
+        className={`px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+          activeMode === "draw"
+            ? "bg-amber-500 text-black font-extrabold shadow-sm"
+            : "text-zinc-300 hover:text-white"
+        }`}
+      >
+        Draw
+      </button>
+
+      {/* Animated Emoji Button (Locked) */}
+      <button
+        onClick={() => setLockedToast("Animated Emoji is locked - Coming in future updates!")}
+        className="px-2.5 py-1 rounded-full text-[11px] font-bold text-zinc-400 hover:text-zinc-200 flex items-center gap-1 transition-all cursor-pointer hover:bg-slate-800/60 whitespace-nowrap"
+      >
+        <Lock className="w-3 h-3 text-amber-500/80 shrink-0" />
+        <span>Animated Emoji</span>
+      </button>
+    </div>
+  );
+
   return (
-    <div ref={containerRef} id="emoji-keyboard-container" className={`modal-content w-full bg-[#0B0E14] text-white flex flex-col relative transition-all duration-300 p-3 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-zinc-800 select-none ${containerHeightClass}`}>
+    <div ref={containerRef} id="emoji-keyboard-container" className={`modal-content w-full ${isSidebar ? "bg-[#0e1622] p-2.5 overflow-hidden" : "bg-[#0B0E14] p-3 overflow-y-auto"} text-white flex flex-col relative transition-all duration-300 overflow-x-hidden scrollbar-thin scrollbar-thumb-zinc-800 select-none ${containerHeightClass}`}>
+      {isSidebar && (
+        <div className="shrink-0 pb-2.5 mb-2 border-b border-slate-800/80 flex items-center justify-center overflow-x-auto scrollbar-none">
+          {renderModeSwitcher()}
+        </div>
+      )}
 
 
       {activeMode === "emoji" && isKitchenActive && (
@@ -4371,7 +4421,7 @@ export default function EmojiSelector({
       {/* Emojis Grid / Draw Canvas view based on activeMode */}
       <div className="flex-1 relative min-h-0 flex flex-col">
         {activeMode === "draw" ? (
-          <div className="w-full flex-1 p-0 animate-fade-in flex flex-col h-full min-h-0 overflow-hidden">
+          <div className={`w-full flex-1 animate-fade-in flex flex-col h-full min-h-0 overflow-hidden ${isSidebar ? "border-2 border-amber-500 rounded-xl bg-[#0b111b] p-0.5 my-2 shadow-[0_0_20px_rgba(245,158,11,0.12)]" : "p-0"}`}>
             <DrawingCanvas
               ref={drawingCanvasRef}
               initialStrokes={initialEditingStrokes}
@@ -4510,48 +4560,14 @@ export default function EmojiSelector({
         )}
       </div>
 
-      {/* Floating Bottom Mode Switcher Bar: [ Emoji ] [ Draw ] [ 🔒 Animated Emoji ] */}
-      <div className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-40 transition-all duration-300 transform ${
-        isScrollingDown || isDrawingInCanvas ? "translate-y-16 opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
-      }`}>
-        <div className="flex items-center bg-zinc-950/90 backdrop-blur-md border border-zinc-800 rounded-full p-1 shadow-2xl gap-0.5 select-none">
-          {/* Emoji Button */}
-          <button
-            onClick={() => {
-              setActiveMode("emoji");
-              onCancelEdit?.();
-            }}
-            className={`px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
-              activeMode === "emoji"
-                ? "bg-amber-500 text-black font-extrabold shadow-sm"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            Emoji
-          </button>
-
-          {/* Draw Button */}
-          <button
-            onClick={() => setActiveMode("draw")}
-            className={`px-3.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
-              activeMode === "draw"
-                ? "bg-amber-500 text-black font-extrabold shadow-sm"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            Draw
-          </button>
-
-          {/* Animated Emoji Button (Locked) */}
-          <button
-            onClick={() => setLockedToast("Animated Emoji is locked - Coming in future updates!")}
-            className="px-3 py-1 rounded-full text-xs font-bold text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition-all cursor-pointer hover:bg-zinc-900/60 whitespace-nowrap"
-          >
-            <Lock className="w-3 h-3 text-amber-500/80" />
-            <span>Animated Emoji</span>
-          </button>
+      {/* Floating Bottom Mode Switcher Bar: [ Emoji ] [ Draw ] [ 🔒 Animated Emoji ] (Mobile / Bottom layout only) */}
+      {!isSidebar && (
+        <div className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-40 transition-all duration-300 transform ${
+          isScrollingDown || isDrawingInCanvas ? "translate-y-16 opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
+        }`}>
+          {renderModeSwitcher()}
         </div>
-      </div>
+      )}
 
       {/* Floating Backspace Logo Button (ONLY in Emoji mode) */}
       {onBackspace && activeMode === "emoji" && (

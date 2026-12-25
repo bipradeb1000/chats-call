@@ -4,7 +4,7 @@ import {
   Send, Smile, Settings, LogOut, Trash2, ShieldCheck, UserPlus, 
   Sparkles, CheckCircle, XCircle, Info, Radio, UserCheck, X, WifiOff, Edit3,
   Laptop, Monitor, Smartphone, Tablet, CornerUpLeft, Maximize, Minimize, Search,
-  MapPin, Eye, User, Upload, ArrowDown, Keyboard, Undo, Redo, Palette, Check,
+  MapPin, Eye, User, Upload, ArrowDown, ArrowLeft, Keyboard, Undo, Redo, Palette, Check,
   ChevronUp, ChevronDown, RotateCcw, Gauge, MoreHorizontal
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
@@ -215,6 +215,16 @@ export default function App() {
   const userId = getOrCreateUserId();
   
   // App routing and setup state
+  const [deviceMode, setDeviceMode] = useState<"laptop" | "mobile" | null>(() => {
+    try {
+      const saved = localStorage.getItem("pg_chat_deviceMode");
+      if (saved === "laptop" || saved === "mobile") return saved;
+    } catch {}
+    return null;
+  });
+  const isLaptopMode = deviceMode === "laptop";
+  const [showDesktopSidebar, setShowDesktopSidebar] = useState<boolean>(true);
+  const [laptopSettingsView, setLaptopSettingsView] = useState<"menu" | "wifi" | "lock" | "dp" | "device">("menu");
   const [sessionGroupId, setSessionGroupId] = useState<string>("");
   const [sessionPassword, setSessionPassword] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"join" | "create">("join");
@@ -324,7 +334,7 @@ export default function App() {
   const [showAllReactEmojis, setShowAllReactEmojis] = useState(false);
   const [showThreeDots, setShowThreeDots] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"wifi" | "lock" | "dp">("wifi");
+  const [settingsTab, setSettingsTab] = useState<"wifi" | "lock" | "dp" | "device">("wifi");
   const [showWhoModal, setShowWhoModal] = useState(false);
   const [seenByMessageId, setSeenByMessageId] = useState<string | null>(null);
   const [readReceiptsActiveTab, setReadReceiptsActiveTab] = useState<"all" | "seen" | "sent">("all");
@@ -778,12 +788,12 @@ export default function App() {
       if (!target) return;
 
       // Check if any of our slides or panels are open
-      const isAnySlideOpen = showEmojiPicker ||
+      const isAnySlideOpen = (!isLaptopMode && showEmojiPicker) ||
         contextMessage !== null ||
         showWhoModal ||
         inspectMemberId !== null ||
         seenByMessageId !== null ||
-        showSettingsModal ||
+        (!isLaptopMode && showSettingsModal) ||
         showThreeDots ||
         showSearchBar ||
         replyingMessage !== null ||
@@ -804,7 +814,7 @@ export default function App() {
       const isWhoTrigger = !!target.closest('[data-trigger-who="true"]');
 
       // Clear/close all open sliders and overlays based on what they clicked
-      if (showEmojiPicker && !isInsideEmojiPicker) setShowEmojiPicker(false);
+      if (!isLaptopMode && showEmojiPicker && !isInsideEmojiPicker) setShowEmojiPicker(false);
       if (contextMessage !== null) setContextMessage(null);
       if (showWhoModal && !isWhoTrigger) setShowWhoModal(false);
       if (inspectMemberId !== null) {
@@ -815,7 +825,7 @@ export default function App() {
         setSeenByMessageId(null);
         setReadReceiptsActiveTab("all");
       }
-      if (showSettingsModal && !isSettingsTrigger) setShowSettingsModal(false);
+      if (!isLaptopMode && showSettingsModal && !isSettingsTrigger) setShowSettingsModal(false);
       if (showThreeDots && !isThreeDotsTrigger) setShowThreeDots(false);
       if (showSearchBar && !isSearchTrigger) setShowSearchBar(false);
     };
@@ -828,6 +838,7 @@ export default function App() {
     };
   }, [
     groupState,
+    isLaptopMode,
     showEmojiPicker,
     contextMessage,
     showWhoModal,
@@ -1289,11 +1300,77 @@ export default function App() {
     lockAlertLogged.current = false;
   };
 
+  const updateDeviceMode = useCallback((mode: "laptop" | "mobile") => {
+    setDeviceMode(mode);
+    try {
+      localStorage.setItem("pg_chat_deviceMode", mode);
+      const rawProfile = localStorage.getItem("pg_chat_deviceProfile");
+      if (rawProfile) {
+        const parsed = JSON.parse(rawProfile);
+        parsed.deviceType = mode;
+        localStorage.setItem("pg_chat_deviceProfile", JSON.stringify(parsed));
+      }
+    } catch {}
+    if (mode === "laptop") {
+      setShowDesktopSidebar(true);
+      setTimeout(() => textareaRef.current?.focus(), 60);
+    } else {
+      textareaRef.current?.blur();
+      setShowEmojiPicker(false);
+    }
+    if (groupSessionId && userId) {
+      fetch("/api/group/update-member", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupSessionId, userId, deviceType: mode }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.member) setMyMember(data.member);
+        })
+        .catch(() => {});
+    }
+  }, [groupSessionId, userId]);
+
+  // Keep typing space bar always active/focused in Laptop / Desktop mode
+  useEffect(() => {
+    if (!isLaptopMode || !groupState) return;
+    const focusTimer = setTimeout(() => {
+      const activeEl = document.activeElement;
+      const isTypingElsewhere = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
+      if (!isTypingElsewhere && !contextMessage && !showWhoModal && !inspectMemberId && !seenByMessageId && !showCallSummaryModal) {
+        textareaRef.current?.focus();
+      }
+    }, 80);
+
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (contextMessage || showWhoModal || inspectMemberId || seenByMessageId || showCallSummaryModal || showEntranceModal) return;
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT" || (activeEl as HTMLElement).isContentEditable)) {
+        return;
+      }
+      if (e.key.length === 1 || e.key === "Backspace") {
+        textareaRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleGlobalKey);
+    };
+  }, [isLaptopMode, groupState?.id, contextMessage, showWhoModal, inspectMemberId, seenByMessageId, showCallSummaryModal, showEntranceModal]);
+
   // Group Creation
   const handleCreateGroup = (e: React.FormEvent) => {
     e.preventDefault();
     setEntranceError(null);
     setEntranceSuccess(null);
+
+    if (!deviceMode) {
+      setEntranceError("Please select Laptop/Desktop or Mobile before creating a group.");
+      return;
+    }
 
     if (sessionGroupId.length !== 6 || !/^\d+$/.test(sessionGroupId)) {
       setEntranceError("Group ID must be exactly 6 numbers.");
@@ -1313,7 +1390,7 @@ export default function App() {
         deviceName: devProfile.deviceName,
         deviceModel: devProfile.deviceModel,
         ipAddress: devProfile.ipAddress,
-        deviceType: devProfile.deviceType,
+        deviceType: deviceMode,
         avatarUrl: storedAvatar,
       }),
     })
@@ -1347,6 +1424,11 @@ export default function App() {
     setEntranceError(null);
     setEntranceSuccess(null);
 
+    if (!deviceMode) {
+      setEntranceError("Please select Laptop/Desktop or Mobile before joining a group.");
+      return;
+    }
+
     if (sessionGroupId.length !== 6 || !/^\d+$/.test(sessionGroupId)) {
       setEntranceError("Group ID must be exactly 6 numbers.");
       return;
@@ -1365,7 +1447,7 @@ export default function App() {
         deviceName: devProfile.deviceName,
         deviceModel: devProfile.deviceModel,
         ipAddress: devProfile.ipAddress,
-        deviceType: devProfile.deviceType,
+        deviceType: deviceMode,
         avatarUrl: storedAvatar,
       }),
     })
@@ -1472,14 +1554,13 @@ export default function App() {
       extractAndSaveEmojis(textToSend);
     }
 
-    const isInEmojiSection = showEmojiPicker && activeEmojiMode === "emoji";
+    const isInEmojiSection = !isLaptopMode && showEmojiPicker && activeEmojiMode === "emoji";
 
     if (isInEmojiSection) {
-      // If we are in large emoji pad and send emoji, collapse back to normal size emoji pad
+      // If we are in mobile emoji pad and send emoji, collapse back to normal size emoji pad
       setIsExpandedEmoji(false);
-      // Keep emoji picker open and do NOT refocus textarea (which would close emoji pad or pop up system keyboard)
-    } else {
-      // Keep focus on textarea so keyboard stays open on mobile when not in emoji picker
+    } else if (isLaptopMode) {
+      // Laptop mode: typing space bar stays always active/focused
       setTimeout(() => {
         textareaRef.current?.focus();
       }, 0);
@@ -1502,7 +1583,7 @@ export default function App() {
           setEditingMessage(null);
           setInputText("");
           if (textareaRef.current) textareaRef.current.style.height = "auto";
-          if (!isInEmojiSection) {
+          if (isLaptopMode) {
             setTimeout(() => {
               textareaRef.current?.focus();
             }, 30);
@@ -1537,7 +1618,7 @@ export default function App() {
           if (textareaRef.current) textareaRef.current.style.height = "auto";
         }
         setReplyingMessage(null);
-        if (!isInEmojiSection) {
+        if (isLaptopMode) {
           setTimeout(() => {
             textareaRef.current?.focus();
           }, 30);
@@ -2010,6 +2091,333 @@ export default function App() {
       })
     : [];
 
+  const renderDeviceModeContent = () => (
+    <div className="space-y-3.5 animate-fade-in text-left">
+      <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
+        {isLaptopMode ? <Laptop className="w-4 h-4 text-amber-500" /> : <Smartphone className="w-4 h-4 text-amber-500" />}
+        <span>Device Mode</span>
+      </h3>
+      <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
+        Switch layout and controls between Laptop / Desktop and Mobile anytime.
+      </p>
+      <div className="grid grid-cols-1 gap-2">
+        <button
+          type="button"
+          onClick={() => updateDeviceMode("laptop")}
+          className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+            isLaptopMode
+              ? "bg-amber-500/15 border-amber-500 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.15)]"
+              : "bg-zinc-900/70 border-zinc-800 text-zinc-300 hover:border-amber-500/40"
+          }`}
+        >
+          <Laptop className="w-5 h-5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-bold">Laptop / Desktop</div>
+            <div className="text-[10px] text-zinc-400 font-mono leading-snug mt-0.5">
+              Enter sends · Shift+Enter newline · Double-click replies · Right-click actions · Side panels
+            </div>
+          </div>
+          {isLaptopMode && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => updateDeviceMode("mobile")}
+          className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+            !isLaptopMode
+              ? "bg-amber-500/15 border-amber-500 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.15)]"
+              : "bg-zinc-900/70 border-zinc-800 text-zinc-300 hover:border-amber-500/40"
+          }`}
+        >
+          <Smartphone className="w-5 h-5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-bold">Mobile</div>
+            <div className="text-[10px] text-zinc-400 font-mono leading-snug mt-0.5">
+              Send button only · Enter newline · Long-press actions · Swipe to reply
+            </div>
+          </div>
+          {!isLaptopMode && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderSettingsPanelBody = (tab: "wifi" | "lock" | "dp" | "device") => {
+    if (tab === "device") return renderDeviceModeContent();
+    if (tab === "wifi") {
+      return (
+        <div className="space-y-3.5 animate-fade-in">
+          <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
+            <Wifi className="w-4 h-4 text-amber-500" /> Share Local Wi-Fi Connection
+          </h3>
+          <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
+            Configuring a local Wi-Fi router share creates a visual tunneling node allowing group participants to consume simulated local hotspot bandwidth completely.
+          </p>
+
+          <form onSubmit={addWifiSimulation} className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">WiFi Network SSID</label>
+              <input
+                type="text"
+                placeholder="e.g. Ephemeral_Router_5G"
+                value={wifiSsid}
+                onChange={(e) => setWifiSsid(e.target.value)}
+                className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Router WPA2 Hex Password</label>
+              <input
+                type="password"
+                placeholder="Access security key"
+                value={wifiPassword}
+                onChange={(e) => setWifiPassword(e.target.value)}
+                className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
+            >
+              Share High Speed Network
+            </button>
+          </form>
+        </div>
+      );
+    }
+    if (tab === "lock") {
+      return (
+        <div className="space-y-3.5 animate-fade-in">
+          {groupState?.isLocked ? (
+            <>
+              <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
+                <Unlock className="w-4 h-4 text-emerald-500" /> Unlock Group Terminal
+              </h3>
+              <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
+                This group room is currently locked down. Only the group creator and group admins can unlock this space by verifying the group lock password.
+              </p>
+
+              {isCurrentlyAdmin ? (
+                <form onSubmit={applyGroupUnlockAction} className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Group Password</label>
+                    <input
+                      type="password"
+                      placeholder="Enter group password"
+                      value={lockVerifyPassword}
+                      onChange={(e) => setLockVerifyPassword(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Unlock className="w-3.5 h-3.5" /> SECURE UNLOCK PROTOCOL
+                  </button>
+                </form>
+              ) : (
+                <div className="p-3 bg-red-950/20 border border-red-900/40 rounded-xl text-[10px] text-red-500 font-mono leading-relaxed">
+                  ⚠️ ACCESS DENIED: Your current terminal node holds standard client privileges. Only creator & admins can unlock via password.
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
+                <Lock className="w-4 h-4 text-red-500" /> Lock Group Completely
+              </h3>
+              <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
+                Locking this space completely archives its routing keys from all public join lists. No outbound exits or inbound entry ports will be authorized.
+              </p>
+
+              {isCurrentlyAdmin ? (
+                <form onSubmit={applyGroupLockAction} className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Enter Group Password to Confirm</label>
+                    <input
+                      type="password"
+                      placeholder="Validate group password"
+                      value={lockVerifyPassword}
+                      onChange={(e) => setLockVerifyPassword(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" /> SECURE LOCK PROTOCOL
+                  </button>
+                </form>
+              ) : (
+                <div className="p-3 bg-red-950/20 border border-red-900/40 rounded-xl text-[10px] text-red-500 font-mono leading-relaxed">
+                  ⚠️ PRIVILEGE SHORTAGE: Only creator & admins can initiate secure lock protocols.
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="pt-3 border-t border-zinc-900 mt-2 space-y-2">
+            <h4 className="text-[10px] font-bold text-zinc-300 uppercase tracking-widest flex items-center gap-1.5">
+              🌐 Browser Push Notifications
+            </h4>
+            <p className="text-[10px] text-zinc-400 leading-normal font-mono">
+              Receive instant system push alerts when a new message arrives while you are scrolled up, on other slides/menus, or if the chat tab is in the background.
+            </p>
+            <div className="flex items-center justify-between bg-zinc-900/40 p-2.5 rounded-xl border border-zinc-900">
+              <div className="flex flex-col">
+                <span className="text-[9px] font-mono uppercase tracking-wider text-zinc-500">System Permission:</span>
+                <span className={`text-[10px] font-bold font-mono uppercase ${
+                  chromeNotificationPermission === "granted" ? "text-emerald-500" :
+                  chromeNotificationPermission === "denied" ? "text-red-500" : "text-amber-500"
+                }`}>
+                  {chromeNotificationPermission === "granted" ? "✓ Authorized" :
+                   chromeNotificationPermission === "denied" ? "✗ Blocked by Browser" : "⚡ Ready to Connect"}
+                </span>
+              </div>
+              {chromeNotificationPermission !== "granted" ? (
+                <button
+                  type="button"
+                  onClick={requestChromeNotificationPermission}
+                  className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
+                >
+                  Authorize Alerts
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      new Notification("System Alert Active", {
+                        body: "Test notification complete! Alerts are fully operational.",
+                        icon: "/favicon.ico",
+                      });
+                    } catch {
+                      alert("Notification sent! (Please make sure Chrome allows notifications for this site)");
+                    }
+                  }}
+                  className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer border border-zinc-700"
+                >
+                  Test Alert
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-3.5 animate-fade-in text-left">
+        <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
+          <User className="w-4 h-4 text-amber-500" /> Member Identity / DP Settings
+        </h3>
+        <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
+          Personalize your terminal connection with a signature privacy chip design or upload a custom image.
+        </p>
+
+        <div className="bg-zinc-905 border border-zinc-900 p-3 rounded-xl flex items-center gap-3">
+          <div className="relative">
+            <RenderUserAvatar
+              avatarUrl={myMember?.avatarUrl || localStorage.getItem("pg_chat_myAvatar") || undefined}
+              name={customNames[userId] || myMember?.name || "Terminal Station"}
+              sizeClassName="w-14 h-14"
+            />
+            <span className="absolute -bottom-1 -right-1 bg-amber-500 text-black text-[8px] font-mono font-bold px-1 rounded uppercase tracking-wider leading-none py-0.5">
+              Active
+            </span>
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-zinc-200 uppercase tracking-wider truncate max-w-[160px]">
+              {myMember?.name || "Anonymous Node"}
+            </h4>
+            <p className="text-[9px] text-zinc-500 font-mono font-bold">
+              ID: {userId}
+            </p>
+            <p className="text-[9px] text-amber-500 font-mono">
+              Device: {deviceMode || myMember?.deviceType || "mobile"}
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-[9px] font-mono tracking-wider uppercase text-zinc-400 block">Preset System Artifacts</label>
+          <button
+            onClick={async () => {
+              localStorage.setItem("pg_chat_myAvatar", "default_chip");
+              if (groupSessionId && userId) {
+                try {
+                  const res = await fetch("/api/group/update-member", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      groupSessionId,
+                      userId,
+                      avatarUrl: "default_chip"
+                    })
+                  });
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (data.member) {
+                      setMyMember(data.member);
+                    }
+                  }
+                } catch (e) {
+                  console.error(e);
+                }
+              }
+            }}
+            className="w-full p-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 hover:border-amber-500/30 rounded-xl text-left flex items-center gap-2.5 transition-all cursor-pointer focus:outline-none"
+          >
+            <RenderUserAvatar avatarUrl="default_chip" name="Default" sizeClassName="w-7 h-7" />
+            <div>
+              <span className="text-[10px] text-zinc-200 font-mono block">Signature Privacy Chip</span>
+              <span className="text-[8px] text-zinc-500 font-mono">The premium microchip branding you uploaded</span>
+            </div>
+          </button>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-[9px] font-mono tracking-wider uppercase text-zinc-400 block">Upload Custom Display Picture (DP)</label>
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDpDragOver(true); }}
+            onDragLeave={() => setDpDragOver(false)}
+            onDrop={async (e) => {
+              e.preventDefault();
+              setDpDragOver(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) handleAvatarImgUpload(file);
+            }}
+            onClick={() => document.getElementById("avatar-file-input")?.click()}
+            className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-1.5 ${
+              dpDragOver
+                ? "border-amber-500 bg-amber-500/10"
+                : "border-zinc-800 hover:border-amber-500/30 bg-zinc-900/40 hover:bg-zinc-900/60"
+            }`}
+          >
+            <Upload className="w-5 h-5 text-zinc-500" />
+            <span className="text-[10px] text-zinc-300 font-mono">Drag & Drop PNG file or Click to select</span>
+            <span className="text-[8px] text-zinc-600 font-mono uppercase tracking-wider">Supports: PNG, JPG, WEBP (Max 2MB)</span>
+          </div>
+
+          <input
+            id="avatar-file-input"
+            type="file"
+            accept="image/*"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) handleAvatarImgUpload(file);
+            }}
+            className="hidden"
+          />
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div 
       className="w-screen bg-black text-white font-sans overflow-hidden flex flex-col justify-between select-none relative"
@@ -2028,10 +2436,91 @@ export default function App() {
 
       {/* 2. Chatting Layout Screen */}
       {groupState ? (
-        <div className="flex-1 flex flex-col justify-between overflow-hidden relative">
+        <div className={`flex-1 flex ${isLaptopMode ? "flex-row bg-[#0e1622]" : "flex-col"} overflow-hidden relative`}>
+
+          {/* LEFT Settings Sidebar (Laptop/Desktop Mode ONLY — matching uploaded mockups) */}
+          {isLaptopMode && showSettingsModal && (
+            <aside className="w-[275px] shrink-0 bg-[#0d141f] border-r border-slate-800/90 flex flex-col overflow-hidden modal-content z-30 animate-fade-in">
+              <div className="px-4 py-3.5 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                  <Settings className="w-5 h-5 text-amber-500 shrink-0" />
+                  <h2 className="text-xl font-extrabold text-amber-500 tracking-tight">Settings</h2>
+                </div>
+                <button
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    setLaptopSettingsView("menu");
+                    setTimeout(() => textareaRef.current?.focus(), 40);
+                  }}
+                  className="p-1 rounded-lg text-amber-500 hover:bg-slate-800/80 hover:text-amber-400 transition-all cursor-pointer"
+                  title="Close Settings"
+                >
+                  <X className="w-5 h-5 stroke-[2.5]" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 space-y-3 scrollbar-thin">
+                {laptopSettingsView !== "menu" && (
+                  <button
+                    onClick={() => setLaptopSettingsView("menu")}
+                    className="w-8 h-8 rounded-full bg-slate-800/90 hover:bg-slate-700 text-zinc-200 flex items-center justify-center transition-all cursor-pointer border border-slate-700/70"
+                    title="Back to Settings Menu"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                )}
+
+                {laptopSettingsView === "menu" ? (
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => { setSettingsTab("wifi"); setLaptopSettingsView("wifi"); }}
+                      className="w-full py-2.5 px-4 rounded-xl border border-slate-700/80 bg-[#121c2b] hover:border-amber-500/60 text-zinc-100 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <span>📡 Wi-Fi</span>
+                    </button>
+                    <button
+                      onClick={() => { setSettingsTab("lock"); setLaptopSettingsView("lock"); }}
+                      className="w-full py-2.5 px-4 rounded-xl border border-slate-700/80 bg-[#121c2b] hover:border-amber-500/60 text-zinc-100 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <span>🔒 Lock</span>
+                    </button>
+                    <button
+                      onClick={() => { setSettingsTab("dp"); setLaptopSettingsView("dp"); }}
+                      className="w-full py-2.5 px-4 rounded-xl border border-slate-700/80 bg-[#121c2b] hover:border-amber-500/60 text-zinc-100 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <span>🖼️ DP</span>
+                    </button>
+                    <button
+                      onClick={() => { setSettingsTab("device"); setLaptopSettingsView("device"); }}
+                      className="w-full py-2.5 px-4 rounded-xl border border-slate-700/80 bg-[#121c2b] hover:border-amber-500/60 text-zinc-100 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <span>💻 Device Mode</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <button
+                      onClick={() => setLaptopSettingsView("menu")}
+                      className="w-full py-2.5 px-4 rounded-xl bg-amber-500 text-black text-xs font-extrabold flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                    >
+                      {laptopSettingsView === "wifi" && <span>📡 Wi-Fi</span>}
+                      {laptopSettingsView === "lock" && <span>🔒 Lock</span>}
+                      {laptopSettingsView === "dp" && <span>🖼️ DP</span>}
+                      {laptopSettingsView === "device" && <span>💻 Device Mode</span>}
+                    </button>
+                    <div className="bg-[#090e17] border border-slate-800/80 rounded-xl p-3">
+                      {renderSettingsPanelBody(laptopSettingsView)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+          )}
+
+          <div className="flex-1 flex flex-col justify-between overflow-hidden relative min-w-0">
           
           {/* Main App Bar Header */}
-          <header className="sticky top-0 z-40 w-full px-4 py-3 bg-zinc-950 border-b border-zinc-900 flex items-center justify-between shadow-md shrink-0">
+          <header className={`sticky top-0 z-40 w-full px-4 py-3 border-b flex items-center justify-between shadow-md shrink-0 ${isLaptopMode ? "bg-[#0d141f] border-slate-800/80" : "bg-zinc-950 border-zinc-900"}`}>
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center shadow-lg font-bold text-black border border-amber-400">
                 #
@@ -2105,13 +2594,25 @@ export default function App() {
 
               {/* Settings Button */}
               <button
-                onClick={() => { setShowSettingsModal(true); setSettingsTab("wifi"); }}
+                data-trigger-settings="true"
+                onClick={() => {
+                  if (isLaptopMode) {
+                    setShowSettingsModal((prev) => {
+                      const next = !prev;
+                      if (next) setLaptopSettingsView("menu");
+                      return next;
+                    });
+                  } else {
+                    setShowSettingsModal(true);
+                    setSettingsTab("wifi");
+                  }
+                }}
                 className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer ${
                   showSettingsModal
                     ? "bg-amber-500/15 text-amber-500 border border-amber-500/25"
                     : "text-zinc-300 hover:text-amber-500 hover:bg-zinc-900"
                 }`}
-                title="Group Settings & Wifi Tunnels"
+                title="Group Settings & Device Mode"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -2212,7 +2713,7 @@ export default function App() {
             <main
               ref={chatMainRef}
               onClick={() => {
-                if (showEmojiPicker) {
+                if (!isLaptopMode && showEmojiPicker) {
                   setShowEmojiPicker(false);
                   setEditingStrokes(null);
                   setEditingDrawingMessageId(null);
@@ -2229,7 +2730,7 @@ export default function App() {
                 }
                 evaluateReadingStatus();
               }}
-              className="flex-1 overflow-y-auto bg-[#030303] px-4 py-4 space-y-3.5"
+              className={`flex-1 overflow-y-auto px-4 py-4 space-y-3.5 ${isLaptopMode ? "bg-[#111a27]" : "bg-[#030303]"}`}
             >
               {groupState.messages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6 bg-zinc-950/20 rounded-3xl border border-zinc-900/60 max-w-sm mx-auto">
@@ -2329,6 +2830,18 @@ export default function App() {
                     onContextMenu={(e) => {
                       if (isSystem) return;
                       e.preventDefault();
+                      if (isLaptopMode) {
+                        openContextMessage(msg);
+                      }
+                    }}
+                    onDoubleClick={(e) => {
+                      if (isSystem || !isLaptopMode) return;
+                      e.stopPropagation();
+                      setReplyingMessage(msg);
+                      setEditingMessage(null);
+                      setTimeout(() => {
+                        textareaRef.current?.focus();
+                      }, 20);
                     }}
                     onPointerDown={(e) => {
                       if (isSystem) return;
@@ -2337,19 +2850,20 @@ export default function App() {
                       setDraggedMsgId(msg.id);
                       setDragOffset(0);
 
-                      // Setup long press timer (defer pointer capture until an actual horizontal swipe
-                      // so quick taps on interactive single emojis never get hijacked)
+                      // Long press opens message action bar on Mobile (or touch screens)
                       if (longPressTimer.current) {
                         clearTimeout(longPressTimer.current);
                       }
-                      longPressTimer.current = setTimeout(() => {
-                        setContextMessage(msg);
-                        setDraggedMsgId(null);
-                        setDragOffset(0);
-                        if (navigator.vibrate) {
-                          navigator.vibrate(50);
-                        }
-                      }, 550);
+                      if (!isLaptopMode || e.pointerType === "touch") {
+                        longPressTimer.current = setTimeout(() => {
+                          setContextMessage(msg);
+                          setDraggedMsgId(null);
+                          setDragOffset(0);
+                          if (navigator.vibrate) {
+                            navigator.vibrate(50);
+                          }
+                        }, 550);
+                      }
                     }}
                     onPointerMove={(e) => {
                       if (draggedMsgId !== msg.id) return;
@@ -2596,7 +3110,11 @@ export default function App() {
                                 setIsExpandedDraw(!!isExp);
                                 setIsExpandedEmoji(false);
                                 setActiveEmojiMode("draw");
-                                setShowEmojiPicker(true);
+                                if (isLaptopMode) {
+                                  setShowDesktopSidebar(true);
+                                } else {
+                                  setShowEmojiPicker(true);
+                                }
                               }}
                             />
                           </div>
@@ -3023,10 +3541,10 @@ export default function App() {
             </div>
           )}
 
-          {/* Typing Action Drawer on Bottom (Space Bar + Emoji Keyboard Panel) */}
-          <footer className="bg-zinc-950 border-t border-zinc-900 flex flex-col shrink-0 w-full relative">
-            {/* Conditional space bar: Drawing controls when in Draw mode, standard typing bar otherwise */}
-            {showEmojiPicker && activeEmojiMode === "draw" ? (
+          {/* Typing Action Drawer on Bottom (Space Bar + Mobile Emoji Keyboard Panel) */}
+          <footer className={`${isLaptopMode ? "bg-[#0d141f] border-slate-800/80" : "bg-zinc-950 border-zinc-900"} border-t flex flex-col shrink-0 w-full relative`}>
+            {/* Conditional space bar: Drawing controls when in Mobile Draw mode, standard typing bar otherwise (always active on Laptop) */}
+            {!isLaptopMode && showEmojiPicker && activeEmojiMode === "draw" ? (
               <div id="drawing-toolbar-container" data-trigger-emoji="true" className="p-3 bg-zinc-950 flex items-center justify-between gap-2 relative w-full select-none">
                 {/* Left Side: Keyboard Button + 2 Circle Options */}
                 <div className="flex items-center gap-2 relative">
@@ -3449,16 +3967,21 @@ export default function App() {
               </div>
             ) : (
               /* Standard Typing Space Bar */
-              <div className="p-3 bg-zinc-950 flex items-end gap-2 relative w-full">
+              <div className={`p-3 flex items-end gap-2 relative w-full ${isLaptopMode ? "bg-[#0d141f]" : "bg-zinc-950"}`}>
                 <button
+                  onMouseDown={(e) => {
+                    if (isLaptopMode) e.preventDefault();
+                  }}
                   onClick={() => {
+                    if (isLaptopMode) {
+                      setShowDesktopSidebar((prev) => !prev);
+                      setTimeout(() => textareaRef.current?.focus(), 20);
+                      return;
+                    }
                     if (showEmojiPicker) {
                       setShowEmojiPicker(false);
                       setEditingStrokes(null);
                       setEditingDrawingMessageId(null);
-                      setTimeout(() => {
-                        textareaRef.current?.focus();
-                      }, 50);
                     } else {
                       setEditingStrokes(null);
                       setEditingDrawingMessageId(null);
@@ -3467,10 +3990,22 @@ export default function App() {
                     }
                   }}
                   data-trigger-emoji="true"
-                  className="p-2 rounded-xl transition-all cursor-pointer mb-0.5 hover:bg-zinc-900 text-amber-500 hover:text-amber-400"
-                  title={showEmojiPicker ? "Open Keyboard" : "Typing Emoji"}
+                  className={`p-2 rounded-xl transition-all cursor-pointer mb-0.5 text-amber-500 hover:text-amber-400 ${
+                    isLaptopMode && showDesktopSidebar
+                      ? "bg-amber-500/15 ring-1 ring-amber-500/40"
+                      : "hover:bg-zinc-900"
+                  }`}
+                  title={
+                    isLaptopMode
+                      ? showDesktopSidebar
+                        ? "Hide Emoji / Draw Panel"
+                        : "Show Emoji / Draw Panel"
+                      : showEmojiPicker
+                      ? "Close Emoji Panel"
+                      : "Typing Emoji"
+                  }
                 >
-                  {showEmojiPicker ? (
+                  {!isLaptopMode && showEmojiPicker ? (
                     <Keyboard className="w-5 h-5" />
                   ) : (
                     <Smile className="w-5 h-5" />
@@ -3481,18 +4016,20 @@ export default function App() {
                   ref={textareaRef}
                   rows={1}
                   value={inputText}
+                  autoFocus={isLaptopMode}
                   onFocus={() => {
-                    if (showEmojiPicker) {
+                    if (!isLaptopMode && showEmojiPicker) {
                       setShowEmojiPicker(false);
                       setEditingStrokes(null);
                       setEditingDrawingMessageId(null);
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (isLaptopMode && e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       sendMessageLocal();
                     }
+                    // In Mobile mode (or Shift+Enter on Laptop), Enter inserts a newline.
                   }}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -3526,7 +4063,13 @@ export default function App() {
                     e.target.style.height = "auto";
                     e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
                   }}
-                  placeholder={editingMessage ? "Edit message..." : "Send message..."}
+                  placeholder={
+                    editingMessage
+                      ? "Edit message..."
+                      : isLaptopMode
+                      ? "Type a message... (Enter to send, Shift+Enter for new line)"
+                      : "Type a message... (Enter for new line)"
+                  }
                   className="flex-1 min-h-[38px] max-h-32 px-4 py-2.5 bg-zinc-900 text-white text-xs border border-zinc-855 focus:border-amber-500 focus:outline-none rounded-xl font-medium tracking-wide resize-none scrollbar-thin overflow-y-auto"
                 />
 
@@ -3565,8 +4108,8 @@ export default function App() {
               </div>
             )}
 
-            {/* 2. Typing Emoji Section (Appears directly BELOW the Typing Space Bar) */}
-            {showEmojiPicker && (
+            {/* 2. Mobile Typing Emoji Section (Appears directly BELOW the Typing Space Bar) */}
+            {!isLaptopMode && showEmojiPicker && (
               <div className="w-full border-t border-zinc-900/90 animate-slide-up bg-[#0B0E14]">
                 <EmojiSelector
                   initialEditingStrokes={editingStrokes || undefined}
@@ -3613,6 +4156,358 @@ export default function App() {
               </div>
             )}
           </footer>
+          </div>
+
+          {/* RIGHT Persistent Emoji / Draw Sidebar (Laptop/Desktop Mode ONLY — matching uploaded mockups) */}
+          {isLaptopMode && showDesktopSidebar && (
+            <aside
+              id="desktop-emoji-sidebar"
+              data-trigger-emoji="true"
+              className="w-[330px] lg:w-[375px] shrink-0 bg-[#0d141f] border-l border-slate-800/90 flex flex-col overflow-hidden modal-content z-30"
+            >
+              <EmojiSelector
+                layout="sidebar"
+                initialEditingStrokes={editingStrokes || undefined}
+                onModeChange={(mode) => {
+                  setActiveEmojiMode(mode);
+                  if (mode === "emoji" && editingStrokes) {
+                    setEditingStrokes(null);
+                    setEditingDrawingMessageId(null);
+                  }
+                  setTimeout(() => textareaRef.current?.focus(), 20);
+                }}
+                onCancelEdit={() => {
+                  setEditingStrokes(null);
+                  setEditingDrawingMessageId(null);
+                }}
+                drawingCanvasRef={drawingCanvasRef}
+                onDrawingCanvasUpdate={handleDrawingCanvasUpdate}
+                onSelectEmoji={(em, isSticker) => {
+                  if (isSticker) {
+                    sendMessageLocal(em, true);
+                  } else {
+                    setInputText((prev) => prev + em);
+                  }
+                  // Keep typing space bar active on Laptop/Desktop
+                  setTimeout(() => textareaRef.current?.focus(), 10);
+                }}
+                onSendDrawing={(dataUrl, strokes, drawnWidth, drawnHeight, initialStrokeCount) => {
+                  sendDrawingLocal(dataUrl, strokes, drawnWidth, drawnHeight, initialStrokeCount);
+                  setTimeout(() => textareaRef.current?.focus(), 20);
+                }}
+                onClose={() => {
+                  setShowDesktopSidebar(false);
+                  setTimeout(() => textareaRef.current?.focus(), 20);
+                }}
+                onBackspace={() => {
+                  setInputText((prev) => {
+                    const symbols = Array.from(prev);
+                    if (symbols.length > 0) {
+                      symbols.pop();
+                      return symbols.join("");
+                    }
+                    return prev;
+                  });
+                  setTimeout(() => textareaRef.current?.focus(), 10);
+                }}
+              />
+
+              {/* Compact Drawing Toolbar docked at bottom of Right Sidebar (matches draw.png mockup) */}
+              {activeEmojiMode === "draw" && (
+                <div
+                  id="drawing-toolbar-container"
+                  data-trigger-emoji="true"
+                  className="px-2.5 py-2 bg-[#0a1019] border-t border-slate-800/90 flex items-center justify-between gap-1.5 relative w-full select-none shrink-0"
+                >
+                  {/* Pen, Shape, Color */}
+                  <div className="flex items-center gap-1.5 relative">
+                    {/* Pen */}
+                    <div className="relative">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          drawingCanvasRef.current?.handleUpperCircleTap();
+                        }}
+                        className={`w-8 h-8 rounded-full bg-zinc-900 border flex items-center justify-center shadow-lg transition-all cursor-pointer active:scale-90 ${
+                          !drawingInfo.isShapeMode && drawingInfo.upperTapState > 0
+                            ? "border-amber-400 text-amber-300 ring-2 ring-amber-500/40 bg-zinc-800"
+                            : !drawingInfo.isShapeMode
+                            ? "border-amber-500/60 text-amber-300"
+                            : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                        }`}
+                        title={`Pen: ${drawingInfo.selectedPen || "Ball Pen"}`}
+                      >
+                        <DrawingToolIcon tool={drawingInfo.selectedPen || "ballpen"} color={drawingInfo.selectedColor} className="w-4 h-4" />
+                      </button>
+
+                      {drawingInfo.upperTapState === 1 && (
+                        <div
+                          className="absolute bottom-full left-0 mb-2.5 bg-[#D4D6E6] border border-[#B5B7CC] rounded-2xl p-3 shadow-[0_16px_40px_rgba(0,0,0,0.45)] w-[300px] animate-scale-up z-50 flex flex-col gap-2.5 select-none"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex flex-col gap-1 px-1">
+                            <div className="flex items-center justify-between text-[10px] font-semibold text-[#414457]">
+                              <span className="tracking-wide uppercase font-bold text-[#2E3142]">
+                                {drawingInfo.activeToolDef?.name || "Pen"}
+                              </span>
+                              <span className="font-mono font-bold bg-[#BFC2D6] text-[#1E202B] px-1.5 py-0.5 rounded text-[9px]">
+                                {drawingInfo.activeThickness} px
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 py-0.5">
+                              <input
+                                type="range"
+                                min={drawingInfo.activeToolDef?.minThickness || 1}
+                                max={drawingInfo.activeToolDef?.maxThickness || 40}
+                                value={drawingInfo.activeThickness}
+                                onChange={(e) => {
+                                  e.stopPropagation();
+                                  drawingCanvasRef.current?.setToolThickness(Number(e.target.value));
+                                }}
+                                className="flex-1 h-2 bg-[#A8AABF] rounded-lg appearance-none cursor-pointer accent-[#4F5268]"
+                              />
+                              <div className="w-7 h-7 rounded-full bg-[#E5E6F0] border border-[#B9BBCF] flex items-center justify-center shrink-0">
+                                <div
+                                  className="rounded-full"
+                                  style={{
+                                    width: `${Math.max(3, Math.min(drawingInfo.activeThickness * 0.9, 20))}px`,
+                                    height: `${Math.max(3, Math.min(drawingInfo.activeThickness * 0.9, 20))}px`,
+                                    backgroundColor: drawingInfo.selectedTool === "eraser" ? "#FFFFFF" : drawingInfo.selectedColor
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="bg-[#C5C7DB] border border-[#B0B3C9] rounded-xl p-2">
+                            <div className="flex items-end justify-between gap-1 overflow-x-auto scrollbar-none py-1 px-0.5">
+                              {PEN_TOOLS.map((tool) => {
+                                const isSelected = drawingInfo.selectedTool === tool.id;
+                                return (
+                                  <button
+                                    key={tool.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      drawingCanvasRef.current?.setSelectedTool(tool.id);
+                                      drawingCanvasRef.current?.setSelectedPen(tool.id);
+                                    }}
+                                    className={`flex flex-col items-center justify-end shrink-0 transition-all cursor-pointer p-0.5 rounded-lg ${
+                                      isSelected ? "-translate-y-2 scale-105" : "hover:-translate-y-1 opacity-90 hover:opacity-100"
+                                    }`}
+                                    title={tool.name}
+                                  >
+                                    <div className="w-6 h-16 flex items-center justify-center">
+                                      <StandingPenGraphic tool={tool.id} isSelected={isSelected} color={drawingInfo.selectedColor} className="w-full h-full drop-shadow-md" />
+                                    </div>
+                                    {isSelected && <div className="w-3.5 h-1 rounded-full bg-amber-400 mt-0.5" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Shapes */}
+                    <div className="relative">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          drawingCanvasRef.current?.handleShapeCircleTap();
+                        }}
+                        className={`w-8 h-8 rounded-full bg-zinc-900 border flex items-center justify-center shadow-lg transition-all cursor-pointer active:scale-90 ${
+                          drawingInfo.isShapeMode || drawingInfo.shapeTapState > 0
+                            ? "border-amber-400 text-amber-300 ring-2 ring-amber-500/40 bg-zinc-800"
+                            : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                        }`}
+                        title={`Shape: ${drawingInfo.selectedShape || "Shapes"}`}
+                      >
+                        <DrawingToolIcon tool={drawingInfo.selectedShape || "rectangle"} className="w-4 h-4" />
+                      </button>
+
+                      {drawingInfo.shapeTapState === 1 && (
+                        <div
+                          className="absolute bottom-full left-0 mb-2.5 bg-[#181B22]/98 border border-zinc-700/80 rounded-2xl p-3 shadow-2xl w-[260px] animate-scale-up z-50 flex flex-col gap-2.5"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-mono font-bold text-zinc-300 uppercase tracking-wider pb-1 border-b border-zinc-700/60">
+                            <span>Shapes</span>
+                            <span className="text-amber-400">{drawingInfo.activeThickness}px</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {SHAPE_TOOLS.map((tool) => {
+                              const isSelected = drawingInfo.selectedTool === tool.id;
+                              return (
+                                <button
+                                  key={tool.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    drawingCanvasRef.current?.setSelectedTool(tool.id);
+                                    drawingCanvasRef.current?.setSelectedShape(tool.id);
+                                  }}
+                                  className={`p-2 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                                    isSelected
+                                      ? "bg-amber-500/20 border-amber-400 text-amber-300"
+                                      : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                                  }`}
+                                  title={tool.name}
+                                >
+                                  <DrawingToolIcon tool={tool.id} className="w-5 h-5" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <input
+                            type="range"
+                            min="1"
+                            max="50"
+                            value={drawingInfo.activeThickness}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              drawingCanvasRef.current?.setShapeThickness(Number(e.target.value));
+                            }}
+                            className="w-full accent-amber-500 cursor-pointer h-1.5 bg-zinc-700 rounded-lg"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Color Picker */}
+                    <div className="relative">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          drawingCanvasRef.current?.toggleColorPicker();
+                        }}
+                        className="w-8 h-8 rounded-full border-2 border-white/90 shadow-lg transition-all cursor-pointer active:scale-90 flex items-center justify-center"
+                        style={{ backgroundColor: drawingInfo.selectedColor }}
+                        title="Color Picker"
+                      >
+                        {drawingInfo.isColorPickerOpen && <Check className="w-3.5 h-3.5 text-black stroke-[3]" />}
+                      </button>
+
+                      {drawingInfo.isColorPickerOpen && (
+                        <div
+                          className="absolute bottom-full left-0 mb-2.5 bg-zinc-950/95 border border-zinc-800 rounded-2xl p-3 shadow-2xl w-[225px] animate-scale-up z-50 flex flex-col gap-2"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-mono font-bold text-zinc-300 uppercase border-b border-zinc-800 pb-1">
+                            <span className="flex items-center gap-1">
+                              <Palette className="w-3 h-3 text-amber-400" /> Color
+                            </span>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                drawingCanvasRef.current?.setIsColorPickerOpen(false);
+                              }}
+                              className="text-zinc-500 hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-8 gap-1">
+                            {PRESET_COLORS.map((c) => (
+                              <button
+                                key={c}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  drawingCanvasRef.current?.setSelectedColor(c);
+                                }}
+                                className={`w-5 h-5 rounded-md border transition cursor-pointer ${
+                                  drawingInfo.selectedColor.toLowerCase() === c.toLowerCase()
+                                    ? "border-white ring-2 ring-amber-400"
+                                    : "border-zinc-800"
+                                }`}
+                                style={{ backgroundColor: c }}
+                              />
+                            ))}
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="360"
+                            value={drawingInfo.hue}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              drawingCanvasRef.current?.setHue(Number(e.target.value));
+                            }}
+                            className="w-full h-2.5 rounded-lg appearance-none cursor-pointer"
+                            style={{
+                              background: "linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)"
+                            }}
+                          />
+                          <div className="flex items-center justify-between bg-zinc-900 p-1 rounded-lg border border-zinc-800">
+                            <span className="text-[9px] font-mono text-zinc-400 uppercase">Hex</span>
+                            <input
+                              type="color"
+                              value={drawingInfo.selectedColor.startsWith("#") ? drawingInfo.selectedColor : "#ffcc00"}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                drawingCanvasRef.current?.setSelectedColor(e.target.value);
+                              }}
+                              className="w-6 h-5 rounded border-0 bg-transparent cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Undo, Redo, Clear */}
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); drawingCanvasRef.current?.undo(); }}
+                      disabled={!drawingInfo.canUndo}
+                      className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 disabled:opacity-30 flex items-center justify-center border border-zinc-800 cursor-pointer"
+                      title="Undo"
+                    >
+                      <Undo className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); drawingCanvasRef.current?.redo(); }}
+                      disabled={!drawingInfo.canRedo}
+                      className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 disabled:opacity-30 flex items-center justify-center border border-zinc-800 cursor-pointer"
+                      title="Redo"
+                    >
+                      <Redo className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); drawingCanvasRef.current?.clear(); }}
+                      disabled={drawingInfo.canClear !== undefined ? !drawingInfo.canClear : !drawingInfo.hasStrokes}
+                      className="w-8 h-8 rounded-lg bg-zinc-900 hover:bg-red-950/50 hover:text-red-400 text-zinc-400 disabled:opacity-30 flex items-center justify-center border border-zinc-800 cursor-pointer"
+                      title="Clear Canvas"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Send Drawing Button */}
+                  <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (drawingInfo.isEditingExisting) {
+                        if (drawingInfo.canSend) drawingCanvasRef.current?.send();
+                      } else if (drawingInfo.hasStrokes) {
+                        drawingCanvasRef.current?.send();
+                      }
+                    }}
+                    disabled={drawingInfo.isEditingExisting ? !drawingInfo.canSend : !drawingInfo.hasStrokes}
+                    className="px-3 h-8 bg-amber-500 hover:bg-amber-400 disabled:opacity-35 disabled:cursor-not-allowed text-black font-bold rounded-lg transition-all shadow flex items-center justify-center cursor-pointer shrink-0"
+                    title={drawingInfo.isEditingExisting ? "Send Edited Drawing" : "Send Drawing"}
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </aside>
+          )}
 
         </div>
       ) : (
@@ -3653,8 +4548,53 @@ export default function App() {
                   <X className="w-4 h-4" />
                 </button>
 
+                {/* Mandatory Step 1: Select Device Mode before Join / Create */}
+                <div className="mb-4">
+                  <label className="text-[10px] font-mono tracking-wider uppercase text-amber-400 font-bold block mb-2 text-left">
+                    1. Select Your Device (Required)
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateDeviceMode("laptop");
+                        setEntranceError(null);
+                      }}
+                      className={`p-2.5 rounded-xl border text-center flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                        deviceMode === "laptop"
+                          ? "bg-amber-500/20 border-amber-500 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
+                          : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-zinc-200"
+                      }`}
+                    >
+                      <Laptop className="w-5 h-5" />
+                      <span className="text-[11px] font-bold">Laptop / Desktop</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateDeviceMode("mobile");
+                        setEntranceError(null);
+                      }}
+                      className={`p-2.5 rounded-xl border text-center flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                        deviceMode === "mobile"
+                          ? "bg-amber-500/20 border-amber-500 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
+                          : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-zinc-200"
+                      }`}
+                    >
+                      <Smartphone className="w-5 h-5" />
+                      <span className="text-[11px] font-bold">Mobile</span>
+                    </button>
+                  </div>
+                  {!deviceMode && (
+                    <p className="text-[10px] text-amber-400/80 font-mono mt-1.5 text-left">
+                      Select Laptop/Desktop or Mobile above to unlock Join / Create.
+                    </p>
+                  )}
+                </div>
+
                 {/* Switcher Navigation Tab */}
-                <div className="grid grid-cols-2 gap-1 bg-zinc-900 p-1 rounded-xl mb-4 text-xs font-semibold border border-zinc-800">
+                <div className={`grid grid-cols-2 gap-1 bg-zinc-900 p-1 rounded-xl mb-4 text-xs font-semibold border border-zinc-800 ${!deviceMode ? "opacity-50 pointer-events-none" : ""}`}>
                   <button
                     onClick={() => { setActiveTab("join"); setEntranceError(null); }}
                     className={`py-2 rounded-lg text-center transition-all cursor-pointer ${
@@ -3724,7 +4664,12 @@ export default function App() {
 
                   <button
                     type="submit"
-                    className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-md active:scale-95 duration-100 cursor-pointer mt-2"
+                    disabled={!deviceMode}
+                    className={`w-full py-2.5 font-bold text-xs uppercase tracking-widest rounded-xl transition-all shadow-md duration-100 mt-2 ${
+                      deviceMode
+                        ? "bg-amber-500 hover:bg-amber-400 text-black active:scale-95 cursor-pointer"
+                        : "bg-zinc-800 text-zinc-500 cursor-not-allowed"
+                    }`}
                   >
                     {activeTab === "create" ? "Establish Network" : "Establish Link Connection"}
                   </button>
@@ -3737,8 +4682,8 @@ export default function App() {
         </div>
       )}
 
-      {/* 3. Settingsmini slide open middle of the screen */}
-      {showSettingsModal && groupState && (
+      {/* 3. Settings centered modal (Mobile Mode ONLY — Laptop Mode uses Left Sidebar!) */}
+      {!isLaptopMode && showSettingsModal && groupState && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-zinc-950 border border-zinc-900 rounded-2xl p-5 shadow-2xl relative text-left modal-content">
             <button
@@ -3749,7 +4694,7 @@ export default function App() {
             </button>
 
             {/* Slider Switcher Menu Tabs */}
-            <div className="grid grid-cols-3 gap-1 bg-zinc-900 p-1 rounded-xl mb-4 text-[10px] font-semibold border border-zinc-850">
+            <div className="grid grid-cols-4 gap-1 bg-zinc-900 p-1 rounded-xl mb-4 text-[10px] font-semibold border border-zinc-850 mt-5">
               <button
                 onClick={() => setSettingsTab("wifi")}
                 className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
@@ -3777,282 +4722,18 @@ export default function App() {
               >
                 🖼️ DP
               </button>
+              <button
+                onClick={() => setSettingsTab("device")}
+                className={`py-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                  settingsTab === "device" ? "bg-amber-500 text-black font-bold" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+                title="Switch Device Mode"
+              >
+                💻 Mode
+              </button>
             </div>
 
-            {settingsTab === "wifi" && (
-              <div className="space-y-3.5">
-                <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
-                  <Wifi className="w-4 h-4 text-amber-500" /> Share Local Wi-Fi Connection
-                </h3>
-                <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
-                  Configuring a local Wi-Fi router share creates a visual tunneling node allowing group participants to consume simulated local hotspot bandwidth completely.
-                </p>
-
-                <form onSubmit={addWifiSimulation} className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">WiFi Network SSID</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Ephemeral_Router_5G"
-                      value={wifiSsid}
-                      onChange={(e) => setWifiSsid(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Router WPA2 Hex Password</label>
-                    <input
-                      type="password"
-                      placeholder="Access security key"
-                      value={wifiPassword}
-                      onChange={(e) => setWifiPassword(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
-                  >
-                    Share High Speed Network
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {settingsTab === "lock" && (
-              <div className="space-y-3.5 animate-fade-in">
-                {groupState.isLocked ? (
-                  <>
-                    <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
-                      <Unlock className="w-4 h-4 text-emerald-500" /> Unlock Group Terminal
-                    </h3>
-                    <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
-                      This group room is currently locked down. Only the group creator and group admins can unlock this space by verifying the group lock password.
-                    </p>
-
-                    {isCurrentlyAdmin ? (
-                      <form onSubmit={applyGroupUnlockAction} className="space-y-3">
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Group Password</label>
-                          <input
-                            type="password"
-                            placeholder="Enter group password"
-                            value={lockVerifyPassword}
-                            onChange={(e) => setLockVerifyPassword(e.target.value)}
-                            className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-                            required
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Unlock className="w-3.5 h-3.5" /> SECURE UNLOCK PROTOCOL
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="p-3 bg-red-950/20 border border-red-900/40 rounded-xl text-[10px] text-red-500 font-mono leading-relaxed">
-                        ⚠️ ACCESS DENIED: Your current terminal node holds standard client privileges. Only creator & admins can unlock via password.
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
-                      <Lock className="w-4 h-4 text-red-500" /> Lock Group Completely
-                    </h3>
-                    <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
-                      Locking this space completely archives its routing keys from all public join lists. No outbound exits or inbound entry ports will be authorized.
-                    </p>
-
-                    {isCurrentlyAdmin ? (
-                      <form onSubmit={applyGroupLockAction} className="space-y-3">
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-mono tracking-wider uppercase text-zinc-400">Enter Group Password to Confirm</label>
-                          <input
-                            type="password"
-                            placeholder="Validate group password"
-                            value={lockVerifyPassword}
-                            onChange={(e) => setLockVerifyPassword(e.target.value)}
-                            className="w-full px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-                            required
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          className="w-full py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Lock className="w-3.5 h-3.5" /> SECURE LOCK PROTOCOL
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="p-3 bg-red-950/20 border border-red-900/40 rounded-xl text-[10px] text-red-500 font-mono leading-relaxed">
-                        ⚠️ PRIVILEGE SHORTAGE: Only creator & admins can initiate secure lock protocols.
-                      </div>
-                    )}
-                  </>
-                )}
-
-                <div className="pt-3 border-t border-zinc-900 mt-2 space-y-2">
-                  <h4 className="text-[10px] font-bold text-zinc-300 uppercase tracking-widest flex items-center gap-1.5">
-                    🌐 Browser Push Notifications
-                  </h4>
-                  <p className="text-[10px] text-zinc-400 leading-normal font-mono">
-                    Receive instant system push alerts when a new message arrives while you are scrolled up, on other slides/menus, or if the chat tab is in the background.
-                  </p>
-                  <div className="flex items-center justify-between bg-zinc-900/40 p-2.5 rounded-xl border border-zinc-900">
-                    <div className="flex flex-col">
-                      <span className="text-[9px] font-mono uppercase tracking-wider text-zinc-500">System Permission:</span>
-                      <span className={`text-[10px] font-bold font-mono uppercase ${
-                        chromeNotificationPermission === "granted" ? "text-emerald-500" :
-                        chromeNotificationPermission === "denied" ? "text-red-500" : "text-amber-500"
-                      }`}>
-                        {chromeNotificationPermission === "granted" ? "✓ Authorized" :
-                         chromeNotificationPermission === "denied" ? "✗ Blocked by Browser" : "⚡ Ready to Connect"}
-                      </span>
-                    </div>
-                    {chromeNotificationPermission !== "granted" ? (
-                      <button
-                        type="button"
-                        onClick={requestChromeNotificationPermission}
-                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer"
-                      >
-                        Authorize Alerts
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            new Notification("System Alert Active", {
-                              body: "Test notification complete! Alerts are fully operational.",
-                              icon: "/favicon.ico",
-                            });
-                          } catch (e) {
-                            alert("Notification sent! (Please make sure Chrome allows notifications for this site)");
-                          }
-                        }}
-                        className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer border border-zinc-700"
-                      >
-                        Test Alert
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {settingsTab === "dp" && (
-              <div className="space-y-3.5 animate-fade-in text-left">
-                <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
-                  <User className="w-4 h-4 text-amber-500" /> Member Identity / DP Settings
-                </h3>
-                <p className="text-[11px] text-zinc-400 leading-relaxed font-mono">
-                  Personalize your terminal connection with a signature privacy chip design or upload a custom image.
-                </p>
-
-                {/* Profile Overview */}
-                <div className="bg-zinc-905 border border-zinc-900 p-3 rounded-xl flex items-center gap-3">
-                  <div className="relative">
-                    <RenderUserAvatar 
-                      avatarUrl={myMember?.avatarUrl || localStorage.getItem("pg_chat_myAvatar") || undefined} 
-                      name={customNames[userId] || myMember?.name || "Terminal Station"} 
-                      sizeClassName="w-14 h-14" 
-                    />
-                    <span className="absolute -bottom-1 -right-1 bg-amber-500 text-black text-[8px] font-mono font-bold px-1 rounded uppercase tracking-wider leading-none py-0.5">
-                      Active
-                    </span>
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-zinc-200 uppercase tracking-wider truncate max-w-[180px]">
-                      {myMember?.name || "Anonymous Node"}
-                    </h4>
-                    <p className="text-[9px] text-zinc-500 font-mono font-bold">
-                      ID: {userId}
-                    </p>
-                    <p className="text-[9px] text-amber-500 font-mono">
-                      Device: {myMember?.deviceType || "mobile"}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Preset Options */}
-                <div className="space-y-1.5">
-                  <label className="text-[9px] font-mono tracking-wider uppercase text-zinc-400 block">Preset System Artifacts</label>
-                  <button
-                    onClick={async () => {
-                      localStorage.setItem("pg_chat_myAvatar", "default_chip");
-                      if (groupSessionId && userId) {
-                        try {
-                          const res = await fetch("/api/group/update-member", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              groupSessionId,
-                              userId,
-                              avatarUrl: "default_chip"
-                            })
-                          });
-                          if (res.ok) {
-                            const data = await res.json();
-                            if (data.member) {
-                              setMyMember(data.member);
-                            }
-                          }
-                        } catch (e) {
-                          console.error(e);
-                        }
-                      }
-                    }}
-                    className="w-full p-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 hover:border-amber-500/30 rounded-xl text-left flex items-center gap-2.5 transition-all cursor-pointer focus:outline-none"
-                  >
-                    <RenderUserAvatar avatarUrl="default_chip" name="Default" sizeClassName="w-7 h-7" />
-                    <div>
-                      <span className="text-[10px] text-zinc-200 font-mono block">Signature Privacy Chip</span>
-                      <span className="text-[8px] text-zinc-500 font-mono">The premium microchip branding you uploaded</span>
-                    </div>
-                  </button>
-                </div>
-
-                {/* Drag-and-drop Image Uploader */}
-                <div className="space-y-1.5">
-                  <label className="text-[9px] font-mono tracking-wider uppercase text-zinc-400 block">Upload Custom Display Picture (DP)</label>
-                  
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setDpDragOver(true); }}
-                    onDragLeave={() => setDpDragOver(false)}
-                    onDrop={async (e) => {
-                      e.preventDefault();
-                      setDpDragOver(false);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) handleAvatarImgUpload(file);
-                    }}
-                    onClick={() => document.getElementById("avatar-file-input")?.click()}
-                    className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-1.5 ${
-                      dpDragOver
-                        ? "border-amber-500 bg-amber-500/10"
-                        : "border-zinc-800 hover:border-amber-500/30 bg-zinc-900/40 hover:bg-zinc-900/60"
-                    }`}
-                  >
-                    <Upload className="w-5 h-5 text-zinc-500" />
-                    <span className="text-[10px] text-zinc-300 font-mono">Drag & Drop PNG file or Click to select</span>
-                    <span className="text-[8px] text-zinc-600 font-mono uppercase tracking-wider">Supports: PNG, JPG, WEBP (Max 2MB)</span>
-                  </div>
-
-                  <input
-                    id="avatar-file-input"
-                    type="file"
-                    accept="image/*"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleAvatarImgUpload(file);
-                    }}
-                    className="hidden"
-                  />
-                </div>
-              </div>
-            )}
+            {renderSettingsPanelBody(settingsTab)}
           </div>
         </div>
       )}

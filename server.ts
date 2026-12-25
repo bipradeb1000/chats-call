@@ -176,9 +176,9 @@ app.post("/api/group/join", (req, res) => {
   });
 });
 
-// Update Member Profile (Avatar picture etc.)
+// Update Member Profile (Avatar picture, device mode, etc.)
 app.post("/api/group/update-member", (req, res) => {
-  const { groupSessionId, userId, avatarUrl, cameraFeed } = req.body;
+  const { groupSessionId, userId, avatarUrl, cameraFeed, deviceType } = req.body;
 
   if (!groupSessionId || !userId) {
     return res.status(400).json({ error: "Missing required parameters." });
@@ -200,6 +200,10 @@ app.post("/api/group/update-member", (req, res) => {
 
   if (cameraFeed !== undefined) {
     member.cameraFeed = cameraFeed;
+  }
+
+  if (deviceType === "laptop" || deviceType === "computer" || deviceType === "mobile" || deviceType === "tab") {
+    member.deviceType = deviceType;
   }
 
   res.json({

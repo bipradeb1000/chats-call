@@ -368,7 +368,7 @@ export default function TelegramAnimatedEmoji({
   // If Ambulance (🚑)
   if (isAmbulance) {
     return (
-      <div className="relative inline-block select-none my-1" id={`ambulance-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`ambulance-${messageId}`} onDoubleClick={(e) => e.stopPropagation()}>
         <AmbulanceSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -380,7 +380,7 @@ export default function TelegramAnimatedEmoji({
   // If Fire Engine (🚒)
   if (isFireEngine) {
     return (
-      <div className="relative inline-block select-none my-1" id={`fireengine-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`fireengine-${messageId}`}>
         <FireEngineSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -392,7 +392,7 @@ export default function TelegramAnimatedEmoji({
   // If Automobile / Car (🚗)
   if (isAutomobile) {
     return (
-      <div className="relative inline-block select-none my-1" id={`automobile-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`automobile-${messageId}`}>
         <AutomobileSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -404,7 +404,7 @@ export default function TelegramAnimatedEmoji({
   // If Taxi (🚕)
   if (isTaxi) {
     return (
-      <div className="relative inline-block select-none my-1" id={`taxi-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`taxi-${messageId}`}>
         <TaxiSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -416,7 +416,7 @@ export default function TelegramAnimatedEmoji({
   // If SUV (🚙)
   if (isSuv) {
     return (
-      <div className="relative inline-block select-none my-1" id={`suv-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`suv-${messageId}`}>
         <SuvSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -428,7 +428,7 @@ export default function TelegramAnimatedEmoji({
   // If Bus (🚌)
   if (isBus) {
     return (
-      <div className="relative inline-block select-none my-1" id={`bus-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`bus-${messageId}`}>
         <BusSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -440,7 +440,7 @@ export default function TelegramAnimatedEmoji({
   // If Racing Car (🏎)
   if (isRacingCar) {
     return (
-      <div className="relative inline-block select-none my-1" id={`racing-car-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`racing-car-${messageId}`}>
         <RacingCarSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -452,7 +452,7 @@ export default function TelegramAnimatedEmoji({
   // If Minibus / Van (🚐)
   if (isMinibus) {
     return (
-      <div className="relative inline-block select-none my-1" id={`minibus-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`minibus-${messageId}`}>
         <MinibusSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -464,7 +464,7 @@ export default function TelegramAnimatedEmoji({
   // If Pickup Truck (🛻)
   if (isPickupTruck) {
     return (
-      <div className="relative inline-block select-none my-1" id={`pickup-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`pickup-${messageId}`}>
         <PickupTruckSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -476,7 +476,7 @@ export default function TelegramAnimatedEmoji({
   // If Delivery Truck (🚚)
   if (isDeliveryTruck) {
     return (
-      <div className="relative inline-block select-none my-1" id={`delivery-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`delivery-${messageId}`}>
         <DeliveryTruckSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -488,7 +488,7 @@ export default function TelegramAnimatedEmoji({
   // If Articulated Lorry / 18-Wheeler (🚛)
   if (isArticulatedLorry) {
     return (
-      <div className="relative inline-block select-none my-1" id={`lorry-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`lorry-${messageId}`}>
         <ArticulatedLorrySideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -500,7 +500,7 @@ export default function TelegramAnimatedEmoji({
   // If Tractor (🚜)
   if (isTractor) {
     return (
-      <div className="relative inline-block select-none my-1" id={`tractor-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`tractor-${messageId}`}>
         <TractorSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -512,7 +512,7 @@ export default function TelegramAnimatedEmoji({
   // If Steam Locomotive (🚂)
   if (isSteamLocomotive) {
     return (
-      <div className="relative inline-block select-none my-1" id={`steam-train-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`steam-train-${messageId}`}>
         <SteamLocomotiveSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -524,7 +524,7 @@ export default function TelegramAnimatedEmoji({
   // If Train (🚆), render high-speed rail locomotive with rail engine on, natural headlights, and end horn chime
   if (isTrain) {
     return (
-      <div className="relative inline-block select-none my-1" id={`train-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`train-${messageId}`}>
         <TrainAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -536,7 +536,7 @@ export default function TelegramAnimatedEmoji({
   // If Metro (🚇), render underground subway with traction motor on, natural headlights, and end arrival chime
   if (isMetro) {
     return (
-      <div className="relative inline-block select-none my-1" id={`metro-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`metro-${messageId}`}>
         <MetroAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -548,7 +548,7 @@ export default function TelegramAnimatedEmoji({
   // If Tram (🚊), render streetcar with electric engine on, natural headlights, and end tram bell ding
   if (isTram) {
     return (
-      <div className="relative inline-block select-none my-1" id={`tram-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`tram-${messageId}`}>
         <TramAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -560,7 +560,7 @@ export default function TelegramAnimatedEmoji({
   // If Tram Car (🚋), render 3-car consist (front engine, middle bogie, rear bogie), overhead electric wire, track rails, right-to-left drive, sounds & brake dust
   if (isTramCar) {
     return (
-      <div className="relative inline-block select-none my-1" id={`tram-car-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`tram-car-${messageId}`}>
         <TramCarSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -572,7 +572,7 @@ export default function TelegramAnimatedEmoji({
   // If Railway Car (🚃), render Indian train engine on right, 2 bogies on left, full train line, natural head/middle/back lights, left-to-right journey & sounds (no braking system)
   if (isRailwayCar) {
     return (
-      <div className="relative inline-block select-none my-1" id={`railway-car-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`railway-car-${messageId}`}>
         <RailwayCarSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -584,7 +584,7 @@ export default function TelegramAnimatedEmoji({
   // If Monorail (🚝), render magnetic elevated train line end-to-end, streamlined monorail attached on track, natural head/middle/back lights, engine on, right-to-left journey & sounds (no braking system)
   if (isMonorail) {
     return (
-      <div className="relative inline-block select-none my-1" id={`monorail-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`monorail-${messageId}`}>
         <MonorailSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -596,7 +596,7 @@ export default function TelegramAnimatedEmoji({
   // If Bullet Train (🚅), render high-speed rail track end-to-end, wheelsets attached on track, natural head/middle/back lights, engine on, right-to-left journey & sounds (no braking system)
   if (isBulletTrain) {
     return (
-      <div className="relative inline-block select-none my-1" id={`bullet-train-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`bullet-train-${messageId}`}>
         <BulletTrainSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -608,7 +608,7 @@ export default function TelegramAnimatedEmoji({
   // If Light Rail / Super Fast Train (🚈), render super train track & electric wire end-to-end, attached wheelsets & wire, 3 bogies + rear engine, natural lights, right-to-left loop (no braking system)
   if (isLightRail) {
     return (
-      <div className="relative inline-block select-none my-1" id={`light-rail-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`light-rail-${messageId}`}>
         <LightRailSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -620,7 +620,7 @@ export default function TelegramAnimatedEmoji({
   // If High-Speed Train (🚄), render Indian Vande Bharat Express super train: 3 bogies + rear engine, natural lights, chhuk-chhuk sound, right-to-left loop (no braking system, no attached line/truck)
   if (isHighSpeedTrain) {
     return (
-      <div className="relative inline-block select-none my-1" id={`highspeed-train-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`highspeed-train-${messageId}`}>
         <VandeBharatSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -632,7 +632,7 @@ export default function TelegramAnimatedEmoji({
   // If Trolleybus (🚎), render electric overhead wire, dual roof poles, right-to-left drive, sounds & brake dust
   if (isTrolleybus) {
     return (
-      <div className="relative inline-block select-none my-1" id={`trolleybus-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`trolleybus-${messageId}`}>
         <TrolleybusSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -644,7 +644,7 @@ export default function TelegramAnimatedEmoji({
   // If Oncoming Bus (🚍), render front-facing bus with natural color headlights and pneumatic bus horn
   if (isOncomingBus) {
     return (
-      <div className="relative inline-block select-none my-1" id={`oncoming-bus-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`oncoming-bus-${messageId}`}>
         <OncomingBusAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -656,7 +656,7 @@ export default function TelegramAnimatedEmoji({
   // If Oncoming Automobile (🚘), render front-facing sleek car with natural color headlights and dual car horn
   if (isOncomingAutomobile) {
     return (
-      <div className="relative inline-block select-none my-1" id={`oncoming-automobile-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`oncoming-automobile-${messageId}`}>
         <OncomingAutomobileAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -668,7 +668,7 @@ export default function TelegramAnimatedEmoji({
   // If Oncoming Taxi (🚖), render front-facing taxi cab with natural color headlights, TAXI roof sign, and NYC cab horn
   if (isOncomingTaxi) {
     return (
-      <div className="relative inline-block select-none my-1" id={`oncoming-taxi-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`oncoming-taxi-${messageId}`}>
         <OncomingTaxiAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -680,7 +680,7 @@ export default function TelegramAnimatedEmoji({
   // If Police Car (🚓), render full vehicle speed run, rotating wheels, red-blue strobes, headlights & brake dust
   if (isPoliceCarSide) {
     return (
-      <div className="relative inline-block select-none my-1" id={`police-car-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`police-car-${messageId}`}>
         <PoliceCarSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -692,7 +692,7 @@ export default function TelegramAnimatedEmoji({
   // If Oncoming Police Car (🚔), render front-facing interceptor with natural headlights wig-wag & red/blue emergency strobes and pull-over siren
   if (isOncomingPoliceCar) {
     return (
-      <div className="relative inline-block select-none my-1" id={`oncoming-police-car-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`oncoming-police-car-${messageId}`}>
         <OncomingPoliceCarAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -704,7 +704,7 @@ export default function TelegramAnimatedEmoji({
   // If Emergency Light (🚨), render rotating emergency siren beacon with full screen red blink
   if (isEmergencyBeacon) {
     return (
-      <div className="relative inline-block select-none my-1" id={`emergency-beacon-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`emergency-beacon-${messageId}`}>
         <EmergencyBeaconAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -716,7 +716,7 @@ export default function TelegramAnimatedEmoji({
   // If Railway Station (🚉), render rail vehicle engine on, natural color headlights, and 1-time end departure sound
   if (isStation) {
     return (
-      <div className="relative inline-block select-none my-1" id={`station-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`station-${messageId}`}>
         <StationAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -728,7 +728,7 @@ export default function TelegramAnimatedEmoji({
   // If Motor Scooter (🛵), render holographic human materialize, mount & sit, start engine, natural head/back lights, right-to-left drive, 80s engine sound, 2 horns, and return to origin with brake
   if (isScooter) {
     return (
-      <div className="relative inline-block select-none my-1" id={`scooter-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`scooter-${messageId}`}>
         <ScooterSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -740,7 +740,7 @@ export default function TelegramAnimatedEmoji({
   // If Auto Rickshaw (🛺), start 90s 2-stroke engine, turn on natural head/back lights, right-to-left drive, 90s auto sound, 2 horns, and return to origin with brake
   if (isAutoRickshaw) {
     return (
-      <div className="relative inline-block select-none my-1" id={`auto-rickshaw-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`auto-rickshaw-${messageId}`}>
         <AutoRickshawSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -752,7 +752,7 @@ export default function TelegramAnimatedEmoji({
   // If Motorcycle (🏍), start sport engine, turn on natural head/back lights, right-to-left drive, sport engine sound, 2 horns, and return to origin with brake & tyre dust
   if (isMotorcycle) {
     return (
-      <div className="relative inline-block select-none my-1" id={`motorcycle-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`motorcycle-${messageId}`}>
         <MotorcycleSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -764,7 +764,7 @@ export default function TelegramAnimatedEmoji({
   // If Bicycle (🚲), start chain/gear mechanism, turn on natural head/back lights, right-to-left drive, chain cadence whir, 2 bicycle bells, and return to origin with brake & tyre dust
   if (isBicycle) {
     return (
-      <div className="relative inline-block select-none my-1" id={`bicycle-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`bicycle-${messageId}`}>
         <BicycleSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -776,7 +776,7 @@ export default function TelegramAnimatedEmoji({
   // If Kick / Electric Scooter (🛴), start electric motor, turn on natural head/back lights, right-to-left drive, brushless motor whir, 2 warning chimes, and return to origin with brake & tyre dust
   if (isKickScooter) {
     return (
-      <div className="relative inline-block select-none my-1" id={`kick-scooter-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`kick-scooter-${messageId}`}>
         <KickScooterSideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -788,7 +788,7 @@ export default function TelegramAnimatedEmoji({
   // If Aerial Tramway / Rope Vehicle (🚡), render overhead rope wire end-to-end, hanging vehicle attached to wire, natural headlights & cabin glow, smooth electric motor on, slow right-to-left journey, seamless screen crossing & return to origin (no breaking system)
   if (isAerialTramway) {
     return (
-      <div className="relative inline-block select-none my-1" id={`aerial-tramway-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`aerial-tramway-${messageId}`}>
         <AerialTramwaySideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -800,7 +800,7 @@ export default function TelegramAnimatedEmoji({
   // If Mountain Cableway / Rope Vehicle (🚠), render overhead rope wire end-to-end, hanging vehicle attached to wire, natural headlights & cabin glow, smooth electric motor on, slow left-to-right journey, seamless screen crossing & return to origin (no breaking system)
   if (isMountainCableway) {
     return (
-      <div className="relative inline-block select-none my-1" id={`mountain-cableway-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`mountain-cableway-${messageId}`}>
         <MountainCablewaySideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -812,7 +812,7 @@ export default function TelegramAnimatedEmoji({
   // If Suspension Railway / Hanging Monorail (🚟), render overhead railing end-to-end, hanging vehicle attached to railing, natural headlights & cabin glow, smooth electric traction engine on, slow left-to-right journey, seamless screen crossing & return to origin (no breaking system)
   if (isSuspensionRailway) {
     return (
-      <div className="relative inline-block select-none my-1" id={`suspension-railway-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`suspension-railway-${messageId}`}>
         <SuspensionRailwaySideAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -824,7 +824,7 @@ export default function TelegramAnimatedEmoji({
   // If Rocket (🚀), fires booster thrust plume, visits whole screen randomly, crosses upside side screen, comes from downside screen, and reaches starting place smoothly (no breaking system)
   if (isRocket) {
     return (
-      <div className="relative inline-block select-none my-1" id={`rocket-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`rocket-${messageId}`}>
         <RocketAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -836,7 +836,7 @@ export default function TelegramAnimatedEmoji({
   // If Airplane (✈️ / ✈), spools up twin jet engines, visits whole screen randomly, crosses upside side screen, comes from downside screen, and reaches starting place smoothly (no breaking system)
   if (isAirplane) {
     return (
-      <div className="relative inline-block select-none my-1" id={`airplane-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`airplane-${messageId}`}>
         <AirplaneAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -848,7 +848,7 @@ export default function TelegramAnimatedEmoji({
   // If Airplane Landing (🛬), airport runway appears left-to-right end-to-end, passenger plane approaches from left, lands on runway, rolls across right screen, comes from left, and stops smoothly at same place (no breaking system)
   if (isAirplaneLanding) {
     return (
-      <div className="relative inline-block select-none my-1" id={`airplane-landing-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`airplane-landing-${messageId}`}>
         <AirplaneLandingAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -860,7 +860,7 @@ export default function TelegramAnimatedEmoji({
   // If Airplane Departure (🛫), airport runway appears left-to-right end-to-end, passenger plane comes from left running on runway across right side screen, comes from left, takes off into the sky, and returns smoothly to same place
   if (isAirplaneDeparture) {
     return (
-      <div className="relative inline-block select-none my-1" id={`airplane-departure-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`airplane-departure-${messageId}`}>
         <AirplaneDepartureAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -872,7 +872,7 @@ export default function TelegramAnimatedEmoji({
   // If Small Airplane / Executive Jet (🛩), jet goes left to right across screen, crosses right screen, comes from left side screen, and reaches starting place smoothly (fan rotating, lights on, no breaking system)
   if (isSmallAirplane) {
     return (
-      <div className="relative inline-block select-none my-1" id={`small-airplane-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`small-airplane-${messageId}`}>
         <SmallAirplaneAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -884,7 +884,7 @@ export default function TelegramAnimatedEmoji({
   // If Helicopter (🚁), engine on, natural color lights on, fans on, flying dust, horizontal takeoff, climbs to top of screen, horizontal landing, showing flying dusts, returns to same place (no breaking system)
   if (isHelicopter) {
     return (
-      <div className="relative inline-block select-none my-1" id={`helicopter-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`helicopter-${messageId}`}>
         <HelicopterAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -896,7 +896,7 @@ export default function TelegramAnimatedEmoji({
   // If Sailboat (⛵️ / ⛵), ocean currents & water flow right to left end to end, floats on waves, natural color lights on, engine & sail wind on, sails across screen, wraps around and returns to start (no breaking system)
   if (isSailboat) {
     return (
-      <div className="relative inline-block select-none my-1" id={`sailboat-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`sailboat-${messageId}`}>
         <SailboatAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -908,7 +908,7 @@ export default function TelegramAnimatedEmoji({
   // If Speedboat (🚤), ocean currents & water flow right to left end to end, high-RPM engine on, lights on, planes across waves, crosses right screen, comes from left, and reaches start (no breaking system)
   if (isSpeedboat) {
     return (
-      <div className="relative inline-block select-none my-1" id={`speedboat-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`speedboat-${messageId}`}>
         <SpeedboatAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -920,7 +920,7 @@ export default function TelegramAnimatedEmoji({
   // If Motor Boat (🛥 / 🛥️), ocean currents & water flow right to left end to end, twin diesel engine on, lights on, cruises on waves, crosses right screen, comes from left, and reaches start (no breaking system)
   if (isMotorBoat) {
     return (
-      <div className="relative inline-block select-none my-1" id={`motorboat-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`motorboat-${messageId}`}>
         <MotorBoatAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -932,7 +932,7 @@ export default function TelegramAnimatedEmoji({
   // If Passenger Ship / Cruise Ferry (🛳 / 🛳️), ocean currents & water flow right to left end to end, cruise engines on, lights on, horn blasts, sails across waves, wraps around and reaches start (no breaking system)
   if (isPassengerShip) {
     return (
-      <div className="relative inline-block select-none my-1" id={`passengership-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`passengership-${messageId}`}>
         <PassengerShipAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
@@ -944,7 +944,7 @@ export default function TelegramAnimatedEmoji({
   // If Ship / Ocean Liner (🚢 / 🚢️), ocean currents & water flow right to left end to end, steam engines on, lights on, deep horn blasts, sails across waves, wraps around and reaches start (no breaking system)
   if (isShip) {
     return (
-      <div className="relative inline-block select-none my-1" id={`ship-${messageId}`}>
+      <div className="relative inline-block select-none my-1" onDoubleClick={(e) => e.stopPropagation()} id={`ship-${messageId}`}>
         <ShipAnimatedEmoji
           tapTrigger={tapTrigger}
           onTap={handleSpecialEmojiTap}
